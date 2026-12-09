@@ -1,0 +1,21 @@
+# プロジェクトのライブラリ管理
+[package]
+name = "cve_news"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.99"
+readme = "README.md"
+description = ""
+license = "MIT"
+repository = ""
+authors = ["GoldenPoisonedApple <goldenpoisonedapple@gmail.com>"]
+keywords = [""]
+
+
+
+[dependencies]
+
+
+# cargo build --releaseには含まれない
+# --dev
+[dev-dependencies]
