@@ -297,7 +297,7 @@ CPE の `vendor:product` は `_` を空白に置き換え、CNA の表記と同�
 | CVSS >= 8.0 | 20 | 同上（最上位の帯のみ） |
 | CVSS >= 7.0 | 10 | 同上（最上位の帯のみ） |
 | リモートコード実行 | 30 | CWE-94/95/77/78/502/434/917/1336、または説明文中の語 |
-| 注目製品 | 30 | 後述。複数一致しても1回のみ |
+| 注目製品 | 15 | 後述。複数一致しても1回のみ |
 | 認証不要 | 5 | `PR:N` |
 | ネットワーク経由 | 5 | `AV:N` |
 | ユーザー操作不要 | 5 | `UI:N` |
@@ -314,7 +314,7 @@ flowchart TB
   subgraph impact [深刻度と影響範囲]
     cvssR["CVSS 帯 +40/+20/+10"]
     rce["RCE +30"]
-    prod["注目製品 +30"]
+    prod["注目製品 +15"]
   end
   subgraph tie [同点を分ける補助]
     av["AV:N +5"]
@@ -326,18 +326,18 @@ flowchart TB
 ```
 
 - **AV / PR / UI を +5 に抑えている理由**: これらは CVSS 基本値の算出にすでに含まれている。大きく配点すると、CVSS 9.8 の CVE が同じ要素で二重に加点され、上位が同点で並ぶ（初版では上位10件中9件が120点だった）。
-- **注目製品を +30 にしている理由**: 影響範囲の広さは CVSS に表れないため、深刻度の帯と同程度の重みを与える。
+- **注目製品を +15 に留めている理由**: 影響範囲の広さは CVSS に表れないため加点する。ただし Patch Tuesday には Windows だけで全体の3割超が一致するため（11章）、大きく配点すると希少性が失われ、上位が Windows で埋まる。そこで、CVSS の帯1段（Critical と High の差 20点）を覆さない値に留め、同じ深刻度の中で順位を上げる役割とする。
 - **PoC を +5 に抑えている理由**: VulDB 系の CVE には `E:P` が定型的に付与されており、判別力が低い。
 
-### 6.3 配点の効果（実データ 2026-12-09）
+### 6.3 配点の効果
 
 | 例 | 内訳 | 合計 |
 | --- | --- | ---: |
-| Ivanti の CVSS 10.0 RCE | 40 + 30 + 5 + 5 + 5 + 30 | 115 |
-| Windows の CVSS 8.1 RCE | 20 + 30 + 5 + 5 + 5 + 30 | 95 |
-| 無名製品の CVSS 10.0 RCE | 40 + 30 + 5 + 5 + 5 | 85 |
+| 注目製品の CVSS 10.0 RCE（認証不要・操作不要） | 40 + 30 + 5 + 5 + 5 + 15 | 100 |
+| 無名製品の CVSS 10.0 RCE（認証不要・操作不要） | 40 + 30 + 5 + 5 + 5 | 85 |
+| Windows の CVSS 8.1 RCE（実データ 2026-12-09） | 20 + 30 + 5 + 5 + 5 + 15 | 80 |
 
-注目製品の High が、無名製品の Critical より上位に来る。KEV に掲載されたものは、他の条件にかかわらず最上位群に入る。
+同じ深刻度であれば注目製品が上位に来るが、注目製品の High が無名製品の Critical を追い越すことはない。KEV に掲載されたものは、他の条件にかかわらず最上位群に入る。
 
 ### 6.4 注目製品の一致判定
 
@@ -348,11 +348,77 @@ flowchart TD
   has -->|"no"| text["説明文を単語境界付きで検索"]
   structured --> hit{"一致?"}
   text --> hit
-  hit -->|"yes"| plus["+30 (最初に一致した製品のみ)"]
+  hit -->|"yes"| plus["+15 (最初に一致した製品のみ)"]
   hit -->|"no"| zero["加点なし"]
 ```
 
-対象: Chrome, Windows, Linux Kernel, OpenSSH, OpenSSL, Apache (HTTP Server / Tomcat / Struts / ActiveMQ), Nginx, VMware, Cisco, Fortinet, Microsoft Exchange, Ivanti, Palo Alto Networks, Citrix, Juniper, SonicWall, Atlassian
+```mermaid
+flowchart LR
+  subgraph os [OS / 基盤]
+    win[Windows]
+    linux[LinuxKernel]
+    glibc[glibc]
+    sudo[sudo]
+    systemd[systemd]
+    apt[APT]
+  end
+  subgraph net [ネットワーク / 暗号]
+    ssh[OpenSSH]
+    ssl[OpenSSL]
+    curl[curl]
+  end
+  subgraph web [Web / ブラウザ]
+    chrome[Chrome]
+    apache["Apache (httpd / Tomcat / Struts / ActiveMQ)"]
+    nginx[Nginx]
+  end
+  subgraph virt [仮想化 / コンテナ]
+    docker["Docker (Engine / Desktop / Moby)"]
+    runc[runc]
+    containerd[containerd]
+    proxmox[Proxmox]
+  end
+  subgraph dev [開発ツール / 言語処理系]
+    git[Git]
+    rust["Rust (rust / cargo / rustup)"]
+    py["Python (CPython)"]
+    php[PHP]
+    node[Node.js]
+    java["Java (OpenJDK / Java SE)"]
+    go["Go (標準ライブラリ / toolchain)"]
+  end
+  subgraph db [データベース]
+    pg[PostgreSQL]
+    mysql["MySQL (Server)"]
+    redis[Redis]
+  end
+```
+
+言語は処理系と標準ツールチェーンのみを対象にする。その言語で書かれたライブラリ（PyPI / npm / crates.io / Packagist のパッケージ、PHP 製アプリ）は件数が桁違いに多く、対象にすると加点の意味が失われるためである。
+
+vendor / product の表記は NVD の実データ（CPE と CNA の affected データ）で確認したものに合わせている。
+
+| 製品 | 一致する vendor | 一致する product |
+| --- | --- | --- |
+| glibc | `gnu` / `the gnu c library` | `glibc` |
+| sudo | `sudo project` / `sudo-project` / `todd miller` | `sudo` |
+| systemd | （問わない） | `systemd` |
+| APT | `debian` / `ubuntu` / `canonical` | `apt` / `advanced package tool` |
+| curl | `curl` / `haxx` / `daniel stenberg` | `curl` / `libcurl` |
+| Docker | `docker` / `mobyproject` / `moby project` | `docker` / `engine` / `docker engine` / `desktop` / `docker desktop` / `moby` |
+| runc | （問わない） | `runc` |
+| containerd | （問わない） | `containerd` |
+| Proxmox | `proxmox` / `proxmox server solutions gmbh` | （問わない） |
+| Git | `git-scm` / `git` / `git project` | `git` |
+| Rust | `rust-lang` | `rust` / `cargo` / `rustup` |
+| Python | `python` / `python software foundation` | `python` / `cpython` |
+| PHP | `php` / `php group` | `php` |
+| Node.js | `nodejs` / `node.js` / `joyent` / `openjs foundation` | `node.js` / `nodejs` / `node` |
+| Java | `oracle` / `oracle corporation` / `openjdk` | `openjdk` / `jdk` / `jre` / `java se` を含む |
+| Go | `golang`（product=`go`）、または `go standard library` / `go toolchain`（product は問わない） | |
+| PostgreSQL | `postgresql` / `postgresql global development group` / `n/a` | `postgresql` |
+| MySQL | `oracle` / `oracle corporation` / `mysql` | `mysql` / `mysql server` |
+| Redis | `redis` / `redislabs` | `redis` |
 
 誤検出を防ぐための規則:
 
@@ -361,8 +427,13 @@ flowchart TD
 | Windows は product の前方一致 | `.NET installed on Windows` |
 | Linux Kernel は vendor=`linux` かつ product=`linux` / `linux kernel` | `Red Hat Enterprise Linux` |
 | Apache は製品名を限定 | `apache:airflow` など Apache 財団の全製品 |
+| 言語は vendor と product の両方を完全一致で判定 | `phpmyadmin`、`nodeca:js-yaml`、`pypa:pip` などのエコシステム製品 |
+| curl / APT は vendor も確認し、product は完全一致 | PHP の curl 拡張、`apt-cacher` |
+| 周辺製品は product の完全一致で除外 | Docker Sandboxes / Buildx、containerd の overlaybd、MySQL Connectors / Cluster |
+| Git は vendor も確認 | GitLab、Gitea、GitPython、libgit2 |
+| Go は準標準ライブラリを除外 | `golang.org/x/*` |
 | 説明文検索は構造化データが無い場合のみ | 説明文中で他製品に言及しているだけのもの |
-| 説明文検索は単語境界付き、単独語（`linux`、`windows`）は使わない | `libopenssl-compat`、`Linux` 単体での一致 |
+| 説明文検索は単語境界付き、単独語（`linux`、`windows`、`python`、`php`、`curl`、`sudo`、`git`、`docker`、`redis`）は使わない | `libopenssl-compat`、`A Python library ...`、`requires sudo privileges` |
 
 ---
 
@@ -466,7 +537,7 @@ flowchart LR
 | `domain::cvss` | ベクター解析（`MAV` など類似キーとの混同なし）、不変条件 |
 | `domain::cve` | `CveId` の検証、重複除去、`merge` による KEV 情報の保持 |
 | `domain::product` | affected / CPE / 説明文での一致、誤検出の防止 |
-| `domain::score` | 各配点、CVSS 帯の境界値、注目製品による順位の逆転 |
+| `domain::score` | 各配点、CVSS 帯の境界値、注目製品の加点が CVSS の帯1段を覆さないこと |
 | `infra::nvd::mapper` | フィクスチャ（`tests/fixtures/nvd_cves.json`）の変換、不正レコードの除外、不正 CVSS のみの除外 |
 | `infra::nvd::client` | 一部不正時の除外、全件不正時の `SchemaMismatch`、0件時の正常終了 |
 | `application` | 統合、Rejected の除外、並べ替え、切り出し、除外レコードの集約 |
@@ -477,6 +548,7 @@ flowchart LR
 ## 11. 既知の制約
 
 - **配点は固定**: 調整にはコードの変更が必要。運用データが溜まった段階で、配点を外部から差し替えられるようにする余地がある。
+- **Patch Tuesday には Windows の一致が大量に出る**: 2026-12-08 の公開分では2,000件中744件（37%）が Windows に一致し、注目製品の加点が希少でなくなる。このため配点を +15 に抑えているが、同日の上位には Windows が集まりやすい。一方、Windows 以外の注目製品に一致したのは1件だった。
 - **同点はまだ残る**: 無名製品の CVSS 9.8 / RCE / 認証不要は85点で並びやすい。現状は CVSS、日時、ID の順で決める。
 - **KEV 追加日は日付のみ**: 時刻を持たないため、24時間の境界付近では前日分を拾う、または取りこぼすことがある。
 - **NVD の分析遅延**: 公開直後は NVD の評価（Primary）が無く、CNA の評価（Secondary）に依存することが多い。CNA の評価は過大・過小の両方がありうる。

@@ -35,8 +35,9 @@ impl ScoreReason {
       Self::ActivelyExploited => 50,
       // VulDB 系の CVE で定型的に付与されており判別力が低いため、低めの配点にします。
       Self::PublicProofOfConcept => 5,
-      // CVSS に表れない「影響範囲の広さ」を表すため、深刻度の帯と同程度に配点します。
-      Self::WatchedProduct(_) => 30,
+      // CVSS に表れない「影響範囲の広さ」を表します。Patch Tuesday には Windows だけで
+      // 全体の3割超が一致するため、CVSS の帯1段（Critical と High の差 20点）を覆さない配点に留めます。
+      Self::WatchedProduct(_) => 15,
     }
   }
 }
@@ -275,13 +276,13 @@ mod tests {
     let watched = cve()
       .with_cvss(cvss(9.8, WORST_VECTOR))
       .with_cwes([Cwe::parse("CWE-78").unwrap()])
-      .with_products([AffectedProduct::new("Ivanti", "Endpoint Manager")]);
+      .with_products([AffectedProduct::new("OpenSSL", "OpenSSL")]);
     assert!(ScoringPolicy.score(watched).score() > ScoringPolicy.score(unknown).score());
   }
 
   #[test]
-  fn watched_high_severity_outranks_unknown_critical() {
-    // 注目製品の High（8.8, 要ユーザー操作）が、無名製品の Critical より上位になることを確認します。
+  fn cvss_band_outweighs_watched_product() {
+    // 注目製品の加点だけでは、CVSS の帯1段の差（Critical と High）を覆さないことを確認します。
     let unknown_critical = cve()
       .with_cvss(cvss(9.8, WORST_VECTOR))
       .with_cwes([Cwe::parse("CWE-78").unwrap()])
@@ -291,7 +292,7 @@ mod tests {
       .with_cwes([Cwe::parse("CWE-94").unwrap()])
       .with_products([AffectedProduct::new("Microsoft", "Windows Server 2025")]);
     assert!(
-      ScoringPolicy.score(watched_high).score() > ScoringPolicy.score(unknown_critical).score()
+      ScoringPolicy.score(unknown_critical).score() > ScoringPolicy.score(watched_high).score()
     );
   }
 
@@ -317,9 +318,9 @@ mod tests {
   fn watched_product_counted_once() {
     let c = cve().with_products([
       AffectedProduct::new("Microsoft", "Windows 11 Version 24H2"),
-      AffectedProduct::new("Microsoft", "Microsoft Exchange Server 2019"),
+      AffectedProduct::new("Linux", "Linux"),
     ]);
-    assert_eq!(ScoringPolicy.score(c).score().value(), 30);
+    assert_eq!(ScoringPolicy.score(c).score().value(), 15);
   }
 
   #[test]
@@ -329,6 +330,6 @@ mod tests {
     assert_eq!(ScoringPolicy.score(with_products).score().value(), 0);
 
     let without_products = cve_with_description("A flaw in OpenSSL allows ...");
-    assert_eq!(ScoringPolicy.score(without_products).score().value(), 30);
+    assert_eq!(ScoringPolicy.score(without_products).score().value(), 15);
   }
 }
