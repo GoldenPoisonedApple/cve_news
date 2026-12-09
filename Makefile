@@ -27,7 +27,7 @@ lint-fix:
 
 .PHONY : test
 test:
-	cargo test --all-targets
+	cargo test --workspace --all-targets
 
 
 # advisories: 脆弱性チェック
