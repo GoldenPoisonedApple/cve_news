@@ -51,4 +51,8 @@ ci:
 	$(MAKE) test
 	cargo fmt --all -- --check
 
+
+.PHONY: run
+run:
+	GEMINI_API_KEY=$(GEMINI_API_KEY) GEMINI_MODEL=gemini-3.8-flash cargo run --release
 	
