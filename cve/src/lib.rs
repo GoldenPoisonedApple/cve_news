@@ -1,5 +1,5 @@
 //! NVD API 2.0 から直近24時間の CVE を取得し、重要度の高いものを選ぶライブラリ。
-//! 設計の詳細は `src/DESIGN.md` を参照してください。
+//! 利用方法は `src/API.md`、設計の詳細は `src/DESIGN.md` を参照してください。
 
 mod application;
 mod domain;
