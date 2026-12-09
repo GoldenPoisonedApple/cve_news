@@ -14,6 +14,14 @@ pub enum CveError {
   #[error("failed to decode NVD response: {0}")]
   Decode(#[from] serde_json::Error),
 
+  #[error(
+    "all {skipped} records failed to map; NVD response format may have changed: {first_reason}"
+  )]
+  SchemaMismatch {
+    skipped: usize,
+    first_reason: String,
+  },
+
   #[error("invalid argument: {0}")]
   InvalidArgument(String),
 }

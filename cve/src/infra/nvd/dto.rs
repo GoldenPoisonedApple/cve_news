@@ -7,8 +7,9 @@ use serde::Deserialize;
 #[serde(rename_all = "camelCase")]
 pub struct CveResponse {
   pub total_results: usize,
+  // 1件の構造異常でページ全体が失敗しないよう、要素はレコード単位で後から解析します。
   #[serde(default)]
-  pub vulnerabilities: Vec<VulnerabilityItem>,
+  pub vulnerabilities: Vec<serde_json::Value>,
 }
 
 #[derive(Debug, Deserialize)]

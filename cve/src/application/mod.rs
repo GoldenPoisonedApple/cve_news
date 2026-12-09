@@ -1,3 +1,3 @@
 mod important_cves;
 
-pub use important_cves::ImportantCveService;
+pub use important_cves::{ImportantCveService, ImportantCves};

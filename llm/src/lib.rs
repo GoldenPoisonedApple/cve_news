@@ -194,8 +194,6 @@ fn jitter() -> Duration {
   Duration::from_millis(u64::from(n % 250))
 }
 
-
-
 #[cfg(test)]
 mod tests {
   use super::*;

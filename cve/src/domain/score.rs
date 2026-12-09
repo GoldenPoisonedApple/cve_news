@@ -26,13 +26,17 @@ impl ScoreReason {
       Self::HighCvss(_) => 20,
       Self::ElevatedCvss(_) => 10,
       Self::RemoteCodeExecution => 30,
-      Self::NoAuthentication => 20,
-      Self::NetworkAttack => 20,
-      Self::NoUserInteraction => 10,
-      Self::ActivelyExploited => 20,
+      // AV / PR / UI は CVSS 基本値の算出にすでに含まれるため、二重計上を避けて小さく配点します。
+      // 同点時の差を付ける補助的な役割に留めます。
+      Self::NoAuthentication => 5,
+      Self::NetworkAttack => 5,
+      Self::NoUserInteraction => 5,
+      // KEV 掲載前の段階で CISA や CNA が悪用を確認したもの。KEV に次ぐ強い兆候として扱います。
+      Self::ActivelyExploited => 50,
       // VulDB 系の CVE で定型的に付与されており判別力が低いため、低めの配点にします。
       Self::PublicProofOfConcept => 5,
-      Self::WatchedProduct(_) => 10,
+      // CVSS に表れない「影響範囲の広さ」を表すため、深刻度の帯と同程度に配点します。
+      Self::WatchedProduct(_) => 30,
     }
   }
 }
@@ -129,7 +133,7 @@ impl ScoringPolicy {
       reasons.push(ScoreReason::Kev);
     }
 
-    if let Some(cvss) = &cve.cvss {
+    if let Some(cvss) = cve.cvss() {
       let score = cvss.base_score();
       if score >= 9.0 {
         reasons.push(ScoreReason::CriticalCvss(score));
@@ -144,7 +148,7 @@ impl ScoringPolicy {
       reasons.push(ScoreReason::RemoteCodeExecution);
     }
 
-    if let Some(cvss) = &cve.cvss {
+    if let Some(cvss) = cve.cvss() {
       if cvss.privileges_required() == Some(PrivilegesRequired::None) {
         reasons.push(ScoreReason::NoAuthentication);
       }
@@ -156,7 +160,7 @@ impl ScoringPolicy {
       }
     }
 
-    match cve.exploitation {
+    match cve.exploitation() {
       Some(Exploitation::Active) => reasons.push(ScoreReason::ActivelyExploited),
       Some(Exploitation::ProofOfConcept) => reasons.push(ScoreReason::PublicProofOfConcept),
       Some(Exploitation::None) | None => {}
@@ -170,23 +174,23 @@ impl ScoringPolicy {
   }
 
   fn is_remote_code_execution(&self, cve: &Cve) -> bool {
-    if cve.cwes.iter().any(|cwe| cwe.is_code_execution()) {
+    if cve.cwes().iter().any(|cwe| cwe.is_code_execution()) {
       return true;
     }
-    let description = cve.description.to_lowercase();
+    let description = cve.description().to_lowercase();
     Self::RCE_PHRASES.iter().any(|p| description.contains(p))
   }
 
   // 複数一致しても加点は1回のみのため、最初に一致した製品を返します。
   fn watched_product(&self, cve: &Cve) -> Option<WatchedProduct> {
-    if cve.products.is_empty() {
+    if cve.products().is_empty() {
       return WatchedProduct::ALL
         .into_iter()
-        .find(|w| w.mentioned_in(&cve.description));
+        .find(|w| w.mentioned_in(cve.description()));
     }
     WatchedProduct::ALL
       .into_iter()
-      .find(|w| cve.products.iter().any(|p| w.matches(p)))
+      .find(|w| cve.products().iter().any(|p| w.matches(p)))
   }
 }
 
@@ -198,22 +202,23 @@ mod tests {
   use crate::domain::{AffectedProduct, CveId, Cvss, CvssVersion, Cwe, KevInfo, VulnStatus};
 
   fn cve() -> Cve {
-    Cve {
-      id: CveId::new("CVE-2026-0001"),
-      published: Utc.with_ymd_and_hms(2026, 12, 8, 0, 0, 0).unwrap(),
-      status: VulnStatus::Received,
-      description: "A vulnerability.".into(),
-      cvss: None,
-      kev: None,
-      exploitation: None,
-      products: vec![],
-      cwes: vec![],
-    }
+    cve_with_description("A vulnerability.")
   }
 
-  fn cvss(score: f32, vector: &str) -> Cvss {
-    Cvss::new(CvssVersion::V3_1, score, "", vector, "nvd@nist.gov")
+  fn cve_with_description(description: &str) -> Cve {
+    Cve::new(
+      CveId::parse("CVE-2026-0001").unwrap(),
+      Utc.with_ymd_and_hms(2026, 12, 8, 0, 0, 0).unwrap(),
+      VulnStatus::Received,
+      description,
+    )
   }
+
+  fn cvss(score: f32, vector: &str) -> Option<Cvss> {
+    Some(Cvss::new(CvssVersion::V3_1, score, "", vector, "nvd@nist.gov").unwrap())
+  }
+
+  const WORST_VECTOR: &str = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
 
   #[test]
   fn plain_cve_scores_zero() {
@@ -224,13 +229,13 @@ mod tests {
 
   #[test]
   fn kev_adds_100() {
-    let mut c = cve();
-    c.kev = Some(KevInfo {
-      date_added: NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(),
-      due_date: None,
-      required_action: None,
-      vulnerability_name: None,
-    });
+    let kev = KevInfo::new(
+      NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(),
+      None,
+      None,
+      None,
+    );
+    let c = cve().with_kev(Some(kev));
     assert_eq!(ScoringPolicy.score(c).score().value(), 100);
   }
 
@@ -246,25 +251,53 @@ mod tests {
       (6.9, 0),
     ];
     for (score, expected) in cases {
-      let mut c = cve();
-      c.cvss = Some(cvss(score, local));
+      let c = cve().with_cvss(cvss(score, local));
       assert_eq!(ScoringPolicy.score(c).score().value(), expected, "{score}");
     }
   }
 
   #[test]
   fn worst_case_vector_adds_all_vector_points() {
-    let mut c = cve();
-    c.cvss = Some(cvss(9.8, "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H"));
-    c.cwes = vec![Cwe::parse("CWE-78").unwrap()];
-    // CVSS 40 + RCE 30 + 認証不要 20 + ネットワーク 20 + 操作不要 10
-    assert_eq!(ScoringPolicy.score(c).score().value(), 120);
+    let c = cve()
+      .with_cvss(cvss(9.8, WORST_VECTOR))
+      .with_cwes([Cwe::parse("CWE-78").unwrap()]);
+    // CVSS 40 + RCE 30 + 認証不要 5 + ネットワーク 5 + 操作不要 5
+    assert_eq!(ScoringPolicy.score(c).score().value(), 85);
+  }
+
+  #[test]
+  fn watched_product_outranks_unknown_product_with_same_profile() {
+    // 実データで上位が同点に張り付いた問題の回帰テスト。
+    let unknown = cve()
+      .with_cvss(cvss(9.8, WORST_VECTOR))
+      .with_cwes([Cwe::parse("CWE-78").unwrap()])
+      .with_products([AffectedProduct::new("Acme", "Widget")]);
+    let watched = cve()
+      .with_cvss(cvss(9.8, WORST_VECTOR))
+      .with_cwes([Cwe::parse("CWE-78").unwrap()])
+      .with_products([AffectedProduct::new("Ivanti", "Endpoint Manager")]);
+    assert!(ScoringPolicy.score(watched).score() > ScoringPolicy.score(unknown).score());
+  }
+
+  #[test]
+  fn watched_high_severity_outranks_unknown_critical() {
+    // 注目製品の High（8.8, 要ユーザー操作）が、無名製品の Critical より上位になることを確認します。
+    let unknown_critical = cve()
+      .with_cvss(cvss(9.8, WORST_VECTOR))
+      .with_cwes([Cwe::parse("CWE-78").unwrap()])
+      .with_products([AffectedProduct::new("Acme", "Widget")]);
+    let watched_high = cve()
+      .with_cvss(cvss(8.8, "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"))
+      .with_cwes([Cwe::parse("CWE-94").unwrap()])
+      .with_products([AffectedProduct::new("Microsoft", "Windows Server 2025")]);
+    assert!(
+      ScoringPolicy.score(watched_high).score() > ScoringPolicy.score(unknown_critical).score()
+    );
   }
 
   #[test]
   fn rce_detected_from_description() {
-    let mut c = cve();
-    c.description = "Allows Remote Code Execution via crafted request.".into();
+    let c = cve_with_description("Allows Remote Code Execution via crafted request.");
     assert_eq!(
       ScoringPolicy.score(c).reasons(),
       &[ScoreReason::RemoteCodeExecution]
@@ -273,34 +306,29 @@ mod tests {
 
   #[test]
   fn exploitation_points() {
-    let mut active = cve();
-    active.exploitation = Some(Exploitation::Active);
-    assert_eq!(ScoringPolicy.score(active).score().value(), 20);
+    let active = cve().with_exploitation(Some(Exploitation::Active));
+    assert_eq!(ScoringPolicy.score(active).score().value(), 50);
 
-    let mut poc = cve();
-    poc.exploitation = Some(Exploitation::ProofOfConcept);
+    let poc = cve().with_exploitation(Some(Exploitation::ProofOfConcept));
     assert_eq!(ScoringPolicy.score(poc).score().value(), 5);
   }
 
   #[test]
   fn watched_product_counted_once() {
-    let mut c = cve();
-    c.products = vec![
+    let c = cve().with_products([
       AffectedProduct::new("Microsoft", "Windows 11 Version 24H2"),
       AffectedProduct::new("Microsoft", "Microsoft Exchange Server 2019"),
-    ];
-    assert_eq!(ScoringPolicy.score(c).score().value(), 10);
+    ]);
+    assert_eq!(ScoringPolicy.score(c).score().value(), 30);
   }
 
   #[test]
   fn description_fallback_only_without_structured_products() {
-    let mut with_products = cve();
-    with_products.description = "A flaw in OpenSSL allows ...".into();
-    with_products.products = vec![AffectedProduct::new("Acme", "Widget")];
+    let with_products = cve_with_description("A flaw in OpenSSL allows ...")
+      .with_products([AffectedProduct::new("Acme", "Widget")]);
     assert_eq!(ScoringPolicy.score(with_products).score().value(), 0);
 
-    let mut without_products = cve();
-    without_products.description = "A flaw in OpenSSL allows ...".into();
-    assert_eq!(ScoringPolicy.score(without_products).score().value(), 10);
+    let without_products = cve_with_description("A flaw in OpenSSL allows ...");
+    assert_eq!(ScoringPolicy.score(without_products).score().value(), 30);
   }
 }

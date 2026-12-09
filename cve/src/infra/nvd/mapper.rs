@@ -1,16 +1,51 @@
 use chrono::{NaiveDate, NaiveDateTime};
-use serde::de::Error as _;
+use serde_json::Value;
+use thiserror::Error;
 
-use super::dto::{CveItem, CvssMetric, Metrics};
+use super::dto::{CveItem, CvssMetric, Metrics, VulnerabilityItem};
 use crate::domain::{
-  AffectedProduct, Cve, CveId, Cvss, CvssVersion, Cwe, Exploitation, KevInfo, VulnStatus,
+  AffectedProduct, Cve, CveId, Cvss, CvssVersion, Cwe, DomainError, Exploitation, KevInfo,
+  SkippedRecord, VulnStatus,
 };
-use crate::error::CveError;
 
-pub fn to_domain(item: CveItem) -> Result<Cve, CveError> {
+/// 1レコードをドメインモデルへ変換できなかった理由。
+#[derive(Debug, Error)]
+pub enum MappingError {
+  #[error("unexpected structure: {0}")]
+  Structure(#[from] serde_json::Error),
+
+  #[error("invalid {field} {value:?}: {source}")]
+  Timestamp {
+    field: &'static str,
+    value: String,
+    source: chrono::ParseError,
+  },
+
+  #[error(transparent)]
+  Domain(#[from] DomainError),
+}
+
+/// `vulnerabilities[]` の1要素を変換します。失敗した場合は、判明している範囲の ID を添えて除外扱いにします。
+pub fn parse_record(value: Value) -> Result<Cve, SkippedRecord> {
+  let id = value
+    .pointer("/cve/id")
+    .and_then(Value::as_str)
+    .map(str::to_string);
+  serde_json::from_value::<VulnerabilityItem>(value)
+    .map_err(MappingError::from)
+    .and_then(|item| to_domain(item.cve))
+    .map_err(|e| SkippedRecord::new(id, e.to_string()))
+}
+
+pub fn to_domain(item: CveItem) -> Result<Cve, MappingError> {
+  let id = CveId::parse(&item.id)?;
   // NVD の日時はタイムゾーン表記を持たない UTC です。
   let published = NaiveDateTime::parse_from_str(&item.published, "%Y-%m-%dT%H:%M:%S%.f")
-    .map_err(|e| decode_error(format!("{}: published {:?}: {e}", item.id, item.published)))?
+    .map_err(|source| MappingError::Timestamp {
+      field: "published",
+      value: item.published.clone(),
+      source,
+    })?
     .and_utc();
 
   let description = item
@@ -20,50 +55,49 @@ pub fn to_domain(item: CveItem) -> Result<Cve, CveError> {
     .map(|d| d.value.clone())
     .unwrap_or_default();
 
-  let kev = item
-    .cisa_exploit_add
+  Ok(
+    Cve::new(
+      id,
+      published,
+      VulnStatus::parse(&item.vuln_status),
+      description,
+    )
+    .with_cvss(representative_cvss(&item.metrics))
+    .with_kev(kev(&item)?)
+    .with_exploitation(exploitation(&item.metrics))
+    .with_products(products(&item))
+    .with_cwes(cwes(&item)),
+  )
+}
+
+fn kev(item: &CveItem) -> Result<Option<KevInfo>, MappingError> {
+  let Some(added) = item.cisa_exploit_add.as_deref() else {
+    return Ok(None);
+  };
+  let due_date = item
+    .cisa_action_due
     .as_deref()
-    .map(parse_date)
-    .transpose()?
-    .map(|date_added| -> Result<KevInfo, CveError> {
-      Ok(KevInfo {
-        date_added,
-        due_date: item
-          .cisa_action_due
-          .as_deref()
-          .map(parse_date)
-          .transpose()?,
-        required_action: item.cisa_required_action.clone(),
-        vulnerability_name: item.cisa_vulnerability_name.clone(),
-      })
-    })
+    .map(|s| parse_date("cisaActionDue", s))
     .transpose()?;
+  Ok(Some(KevInfo::new(
+    parse_date("cisaExploitAdd", added)?,
+    due_date,
+    item.cisa_required_action.clone(),
+    item.cisa_vulnerability_name.clone(),
+  )))
+}
 
-  let products = products(&item);
-  let cwes = cwes(&item);
-  Ok(Cve {
-    id: CveId::new(item.id),
-    published,
-    status: VulnStatus::parse(&item.vuln_status),
-    description,
-    cvss: representative_cvss(&item.metrics),
-    kev,
-    exploitation: exploitation(&item.metrics),
-    products,
-    cwes,
+fn parse_date(field: &'static str, s: &str) -> Result<NaiveDate, MappingError> {
+  NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|source| MappingError::Timestamp {
+    field,
+    value: s.to_string(),
+    source,
   })
-}
-
-fn parse_date(s: &str) -> Result<NaiveDate, CveError> {
-  NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|e| decode_error(format!("date {s:?}: {e}")))
-}
-
-fn decode_error(msg: String) -> CveError {
-  CveError::Decode(serde_json::Error::custom(msg))
 }
 
 /// NVD の Primary を CNA の Secondary より優先し、同じ種別内では v3.1、v4.0、v3.0 の順に選びます。
 /// v3.1 を優先するのは、スコアの閾値が v3.1 の分布を前提にしているためです。
+// 不正な評価は CVE 全体を除外せず、その評価だけを候補から外します。
 fn representative_cvss(metrics: &Metrics) -> Option<Cvss> {
   let by_version = [
     (CvssVersion::V3_1, &metrics.cvss_metric_v31),
@@ -74,14 +108,14 @@ fn representative_cvss(metrics: &Metrics) -> Option<Cvss> {
     by_version.iter().find_map(|(version, list)| {
       list
         .iter()
-        .find(|m| (m.kind == "Primary") == primary)
-        .map(|m| to_cvss(*version, m))
+        .filter(|m| (m.kind == "Primary") == primary)
+        .find_map(|m| to_cvss(*version, m).ok())
     })
   };
   pick(true).or_else(|| pick(false))
 }
 
-fn to_cvss(version: CvssVersion, m: &CvssMetric) -> Cvss {
+fn to_cvss(version: CvssVersion, m: &CvssMetric) -> Result<Cvss, DomainError> {
   Cvss::new(
     version,
     m.cvss_data.base_score,
@@ -96,7 +130,7 @@ fn exploitation(metrics: &Metrics) -> Option<Exploitation> {
   let from_cvss = metrics
     .cvss_metric_v40
     .iter()
-    .filter_map(|m| to_cvss(CvssVersion::V4_0, m).exploitation());
+    .filter_map(|m| to_cvss(CvssVersion::V4_0, m).ok()?.exploitation());
   let from_ssvc = metrics
     .ssvc_v203
     .iter()
@@ -132,33 +166,22 @@ fn products(item: &CveItem) -> Vec<AffectedProduct> {
     .flat_map(|n| &n.cpe_match)
     .filter(|m| m.vulnerable)
     .filter_map(|m| AffectedProduct::from_cpe(&m.criteria));
-
-  let mut products: Vec<AffectedProduct> = Vec::new();
-  for p in from_affected.chain(from_configurations) {
-    if !products.contains(&p) {
-      products.push(p);
-    }
-  }
-  products
+  from_affected.chain(from_configurations).collect()
 }
 
 fn cwes(item: &CveItem) -> Vec<Cwe> {
-  let mut cwes: Vec<Cwe> = Vec::new();
-  for cwe in item
+  item
     .weaknesses
     .iter()
     .flat_map(|w| &w.description)
     .filter_map(|d| Cwe::parse(&d.value))
-  {
-    if !cwes.contains(&cwe) {
-      cwes.push(cwe);
-    }
-  }
-  cwes
+    .collect()
 }
 
 #[cfg(test)]
 mod tests {
+  use serde_json::json;
+
   use super::*;
   use crate::infra::nvd::dto::CveResponse;
 
@@ -168,35 +191,29 @@ mod tests {
     resp
       .vulnerabilities
       .into_iter()
-      .map(|v| to_domain(v.cve).unwrap())
+      .map(|v| parse_record(v).unwrap())
       .collect()
   }
 
   fn find<'a>(cves: &'a [Cve], id: &str) -> &'a Cve {
-    cves.iter().find(|c| c.id.as_str() == id).unwrap()
+    cves.iter().find(|c| c.id().as_str() == id).unwrap()
   }
 
   #[test]
   fn maps_kev_entry() {
     let cves = fixture();
     let c = find(&cves, "CVE-2026-80325");
-    let kev = c.kev.as_ref().unwrap();
+    let kev = c.kev().unwrap();
     assert_eq!(
-      kev.date_added,
+      kev.date_added(),
       NaiveDate::from_ymd_opt(2026, 12, 4).unwrap()
     );
-    assert_eq!(kev.due_date, NaiveDate::from_ymd_opt(2026, 12, 7));
+    assert_eq!(kev.due_date(), NaiveDate::from_ymd_opt(2026, 12, 7));
+    assert!(kev.vulnerability_name().unwrap().contains("PingIDM"));
+    assert_eq!(c.exploitation(), Some(Exploitation::Active));
+    assert_eq!(c.cwes(), &[Cwe::parse("CWE-732").unwrap()]);
     assert!(
-      kev
-        .vulnerability_name
-        .as_deref()
-        .unwrap()
-        .contains("PingIDM")
-    );
-    assert_eq!(c.exploitation, Some(Exploitation::Active));
-    assert_eq!(c.cwes, vec![Cwe::parse("CWE-732").unwrap()]);
-    assert!(
-      c.products
+      c.products()
         .contains(&AffectedProduct::new("pingidentity", "pingidm"))
     );
   }
@@ -204,7 +221,7 @@ mod tests {
   #[test]
   fn prefers_nvd_primary_v31() {
     let cves = fixture();
-    let cvss = find(&cves, "CVE-2026-80325").cvss.as_ref().unwrap();
+    let cvss = find(&cves, "CVE-2026-80325").cvss().unwrap();
     assert_eq!(cvss.version(), CvssVersion::V3_1);
     assert_eq!(cvss.source(), "nvd@nist.gov");
     assert_eq!(cvss.base_score(), 9.9);
@@ -213,7 +230,7 @@ mod tests {
   #[test]
   fn falls_back_to_cna_v40() {
     let cves = fixture();
-    let cvss = find(&cves, "CVE-2026-140445").cvss.as_ref().unwrap();
+    let cvss = find(&cves, "CVE-2026-140445").cvss().unwrap();
     assert_eq!(cvss.version(), CvssVersion::V4_0);
     assert_eq!(cvss.base_score(), 6.3);
   }
@@ -222,8 +239,8 @@ mod tests {
   fn maps_entries_without_metrics_and_rejected() {
     let cves = fixture();
     let no_metrics = find(&cves, "CVE-2026-13160");
-    assert!(no_metrics.cvss.is_none());
-    assert!(no_metrics.exploitation.is_none());
+    assert!(no_metrics.cvss().is_none());
+    assert!(no_metrics.exploitation().is_none());
     assert!(find(&cves, "CVE-2027-1066").is_rejected());
   }
 
@@ -231,16 +248,67 @@ mod tests {
   fn maps_cna_affected_products() {
     let cves = fixture();
     let c = find(&cves, "CVE-2026-103566");
-    assert_eq!(c.status, VulnStatus::AwaitingAnalysis);
-    assert!(c.products.contains(&AffectedProduct::new(
+    assert_eq!(c.status(), &VulnStatus::AwaitingAnalysis);
+    assert!(c.products().contains(&AffectedProduct::new(
       "Microsoft",
       "Windows 11 Version 24H2"
     )));
     assert_eq!(
-      c.published,
+      c.published(),
       NaiveDateTime::parse_from_str("2026-12-08T18:18:37.600", "%Y-%m-%dT%H:%M:%S%.f")
         .unwrap()
         .and_utc()
     );
+  }
+
+  #[test]
+  fn skips_record_with_invalid_timestamp_keeping_id() {
+    let skipped = parse_record(json!({
+      "cve": { "id": "CVE-2026-0001", "published": "yesterday" }
+    }))
+    .unwrap_err();
+    assert_eq!(skipped.id(), Some("CVE-2026-0001"));
+    assert!(skipped.reason().contains("published"));
+  }
+
+  #[test]
+  fn skips_record_with_missing_required_field() {
+    let skipped = parse_record(json!({ "cve": { "id": "CVE-2026-0002" } })).unwrap_err();
+    assert_eq!(skipped.id(), Some("CVE-2026-0002"));
+  }
+
+  #[test]
+  fn skips_record_with_invalid_id() {
+    let skipped = parse_record(json!({
+      "cve": { "id": "not-a-cve", "published": "2026-12-08T00:00:00.000" }
+    }))
+    .unwrap_err();
+    assert!(skipped.reason().contains("invalid CVE ID"));
+  }
+
+  #[test]
+  fn drops_only_invalid_cvss_metric() {
+    let cve = parse_record(json!({
+      "cve": {
+        "id": "CVE-2026-0003",
+        "published": "2026-12-08T00:00:00.000",
+        "metrics": {
+          "cvssMetricV31": [
+            {
+              "source": "nvd@nist.gov",
+              "type": "Primary",
+              "cvssData": { "vectorString": "CVSS:3.1/AV:N", "baseScore": 42.0 }
+            },
+            {
+              "source": "cna@example.com",
+              "type": "Secondary",
+              "cvssData": { "vectorString": "CVSS:3.1/AV:N/PR:N/UI:N", "baseScore": 7.5 }
+            }
+          ]
+        }
+      }
+    }))
+    .unwrap();
+    assert_eq!(cve.cvss().unwrap().base_score(), 7.5);
   }
 }

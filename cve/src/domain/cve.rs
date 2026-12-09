@@ -1,15 +1,28 @@
 use std::fmt;
 
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 
-use super::Cvss;
+use super::{Cvss, DomainError};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CveId(String);
 
 impl CveId {
-  pub fn new(id: impl Into<String>) -> Self {
-    Self(id.into())
+  /// `CVE-<4桁の年>-<4桁以上の連番>` 形式のみ受け付けます。
+  pub fn parse(id: &str) -> Result<Self, DomainError> {
+    let valid = id
+      .strip_prefix("CVE-")
+      .and_then(|rest| rest.split_once('-'))
+      .is_some_and(|(year, seq)| {
+        year.len() == 4
+          && seq.len() >= 4
+          && year.bytes().all(|b| b.is_ascii_digit())
+          && seq.bytes().all(|b| b.is_ascii_digit())
+      });
+    if !valid {
+      return Err(DomainError::InvalidCveId(id.to_string()));
+    }
+    Ok(Self(id.to_string()))
   }
 
   pub fn as_str(&self) -> &str {
@@ -58,10 +71,48 @@ impl VulnStatus {
 /// CISA KEV (Known Exploited Vulnerabilities) カタログへの掲載情報。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KevInfo {
-  pub date_added: NaiveDate,
-  pub due_date: Option<NaiveDate>,
-  pub required_action: Option<String>,
-  pub vulnerability_name: Option<String>,
+  date_added: NaiveDate,
+  due_date: Option<NaiveDate>,
+  required_action: Option<String>,
+  vulnerability_name: Option<String>,
+}
+
+impl KevInfo {
+  pub fn new(
+    date_added: NaiveDate,
+    due_date: Option<NaiveDate>,
+    required_action: Option<String>,
+    vulnerability_name: Option<String>,
+  ) -> Self {
+    Self {
+      date_added,
+      due_date,
+      required_action,
+      vulnerability_name,
+    }
+  }
+
+  pub fn date_added(&self) -> NaiveDate {
+    self.date_added
+  }
+
+  /// 米国連邦機関に課される対応期限。
+  pub fn due_date(&self) -> Option<NaiveDate> {
+    self.due_date
+  }
+
+  pub fn required_action(&self) -> Option<&str> {
+    self.required_action.as_deref()
+  }
+
+  pub fn vulnerability_name(&self) -> Option<&str> {
+    self.vulnerability_name.as_deref()
+  }
+
+  /// KEV への追加日の 00:00 (UTC)。KEV の追加日は時刻を持たないためです。
+  fn added_at(&self) -> DateTime<Utc> {
+    self.date_added.and_time(NaiveTime::MIN).and_utc()
+  }
 }
 
 /// 影響を受ける製品。CNA の affected データと CPE の双方から生成します。
@@ -133,22 +184,106 @@ pub enum Exploitation {
   Active,
 }
 
+/// CVE エンティティ。同一性は `CveId` で判定します。
+///
+/// 必須項目は `new` で受け取り、任意項目は `with_*` で設定します。
+/// 生成後は不変であり、製品と CWE は重複が除かれた状態を保ちます。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cve {
-  pub id: CveId,
-  pub published: DateTime<Utc>,
-  pub status: VulnStatus,
+  id: CveId,
+  published: DateTime<Utc>,
+  status: VulnStatus,
   /// 英語の説明文。
-  pub description: String,
+  description: String,
   /// スコアリングに用いる代表 CVSS。
-  pub cvss: Option<Cvss>,
-  pub kev: Option<KevInfo>,
-  pub exploitation: Option<Exploitation>,
-  pub products: Vec<AffectedProduct>,
-  pub cwes: Vec<Cwe>,
+  cvss: Option<Cvss>,
+  kev: Option<KevInfo>,
+  exploitation: Option<Exploitation>,
+  products: Vec<AffectedProduct>,
+  cwes: Vec<Cwe>,
 }
 
 impl Cve {
+  pub fn new(
+    id: CveId,
+    published: DateTime<Utc>,
+    status: VulnStatus,
+    description: impl Into<String>,
+  ) -> Self {
+    Self {
+      id,
+      published,
+      status,
+      description: description.into(),
+      cvss: None,
+      kev: None,
+      exploitation: None,
+      products: Vec::new(),
+      cwes: Vec::new(),
+    }
+  }
+
+  pub fn with_cvss(mut self, cvss: Option<Cvss>) -> Self {
+    self.cvss = cvss;
+    self
+  }
+
+  pub fn with_kev(mut self, kev: Option<KevInfo>) -> Self {
+    self.kev = kev;
+    self
+  }
+
+  pub fn with_exploitation(mut self, exploitation: Option<Exploitation>) -> Self {
+    self.exploitation = exploitation;
+    self
+  }
+
+  pub fn with_products(mut self, products: impl IntoIterator<Item = AffectedProduct>) -> Self {
+    self.products = dedup(products);
+    self
+  }
+
+  pub fn with_cwes(mut self, cwes: impl IntoIterator<Item = Cwe>) -> Self {
+    self.cwes = dedup(cwes);
+    self
+  }
+
+  pub fn id(&self) -> &CveId {
+    &self.id
+  }
+
+  pub fn published(&self) -> DateTime<Utc> {
+    self.published
+  }
+
+  pub fn status(&self) -> &VulnStatus {
+    &self.status
+  }
+
+  pub fn description(&self) -> &str {
+    &self.description
+  }
+
+  pub fn cvss(&self) -> Option<&Cvss> {
+    self.cvss.as_ref()
+  }
+
+  pub fn kev(&self) -> Option<&KevInfo> {
+    self.kev.as_ref()
+  }
+
+  pub fn exploitation(&self) -> Option<Exploitation> {
+    self.exploitation
+  }
+
+  pub fn products(&self) -> &[AffectedProduct] {
+    &self.products
+  }
+
+  pub fn cwes(&self) -> &[Cwe] {
+    &self.cwes
+  }
+
   pub fn is_rejected(&self) -> bool {
     self.status == VulnStatus::Rejected
   }
@@ -163,13 +298,29 @@ impl Cve {
 
   /// 直近の出来事（KEV への追加または公開）の日時。並び替えに用います。
   pub fn latest_event_at(&self) -> DateTime<Utc> {
-    let kev_added = self
+    self
       .kev
       .as_ref()
-      .and_then(|kev| kev.date_added.and_hms_opt(0, 0, 0))
-      .map(|dt| dt.and_utc());
-    kev_added.map_or(self.published, |kev| kev.max(self.published))
+      .map_or(self.published, |kev| kev.added_at().max(self.published))
   }
+
+  /// 同一 CVE の別レコードと統合します。KEV 情報は、どちらか一方が持っていれば保持します。
+  pub fn merge(self, other: Cve) -> Cve {
+    debug_assert_eq!(self.id, other.id);
+    let kev = other.kev.clone().or(self.kev);
+    other.with_kev(kev)
+  }
+}
+
+// 出現順を保ったまま重複を除きます。件数が小さいため線形探索で十分です。
+fn dedup<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
+  let mut unique = Vec::new();
+  for item in items {
+    if !unique.contains(&item) {
+      unique.push(item);
+    }
+  }
+  unique
 }
 
 #[cfg(test)]
@@ -189,5 +340,42 @@ mod tests {
     assert!(Cwe::parse("NVD-CWE-noinfo").is_none());
     assert!(Cwe::parse("CWE-78").unwrap().is_code_execution());
     assert!(!Cwe::parse("CWE-79").unwrap().is_code_execution());
+  }
+
+  #[test]
+  fn validates_cve_id() {
+    assert!(CveId::parse("CVE-2026-0001").is_ok());
+    assert!(CveId::parse("CVE-2026-146691").is_ok());
+    assert!(CveId::parse("CVE-26-0001").is_err());
+    assert!(CveId::parse("CVE-2026-001").is_err());
+    assert!(CveId::parse("GHSA-xxxx-yyyy").is_err());
+  }
+
+  #[test]
+  fn deduplicates_products_and_cwes() {
+    let id = CveId::parse("CVE-2026-0001").unwrap();
+    let cve = Cve::new(id, Utc::now(), VulnStatus::Received, "")
+      .with_products([
+        AffectedProduct::new("a", "b"),
+        AffectedProduct::new("a", "b"),
+      ])
+      .with_cwes([Cwe::parse("CWE-78").unwrap(), Cwe::parse("CWE-78").unwrap()]);
+    assert_eq!(cve.products().len(), 1);
+    assert_eq!(cve.cwes().len(), 1);
+  }
+
+  #[test]
+  fn merge_keeps_kev_from_either_record() {
+    let id = CveId::parse("CVE-2026-0001").unwrap();
+    let kev = KevInfo::new(
+      NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
+      None,
+      None,
+      None,
+    );
+    let plain = Cve::new(id.clone(), Utc::now(), VulnStatus::Received, "");
+    let with_kev = plain.clone().with_kev(Some(kev));
+    assert!(with_kev.clone().merge(plain.clone()).is_in_kev());
+    assert!(plain.merge(with_kev).is_in_kev());
   }
 }

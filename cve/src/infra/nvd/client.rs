@@ -8,7 +8,7 @@ use reqwest::blocking::Client;
 
 use super::dto::CveResponse;
 use super::mapper;
-use crate::domain::{Cve, CveSource, TimeWindow};
+use crate::domain::{CveSource, FetchedCves, TimeWindow};
 use crate::error::CveError;
 
 const BASE_URL: &str = "https://services.nvd.nist.gov/rest/json/cves/2.0";
@@ -44,8 +44,9 @@ impl NvdClient {
   }
 
   /// `filter` に一致する CVE を、ページングしながらすべて取得します。
-  fn fetch_all(&self, filter: &str) -> Result<Vec<Cve>, CveError> {
-    let mut cves = Vec::new();
+  /// 変換できないレコードは除外して `skipped` に記録し、全件が変換できない場合のみエラーにします。
+  fn fetch_all(&self, filter: &str) -> Result<FetchedCves, CveError> {
+    let mut fetched = FetchedCves::default();
     let mut start_index = 0;
     loop {
       let url = format!(
@@ -53,15 +54,28 @@ impl NvdClient {
         self.base_url
       );
       let page = self.get(&url)?;
-      let fetched = page.vulnerabilities.len();
-      for item in page.vulnerabilities {
-        cves.push(mapper::to_domain(item.cve)?);
+      let count = page.vulnerabilities.len();
+      for record in page.vulnerabilities {
+        match mapper::parse_record(record) {
+          Ok(cve) => fetched.cves.push(cve),
+          Err(skipped) => fetched.skipped.push(skipped),
+        }
       }
-      start_index += fetched;
-      if fetched == 0 || start_index >= page.total_results {
-        return Ok(cves);
+      start_index += count;
+      if count == 0 || start_index >= page.total_results {
+        break;
       }
     }
+    // 全件が変換できない場合は個別の不備ではなく、レスポンス形式の変更とみなします。
+    if fetched.cves.is_empty()
+      && let Some(first) = fetched.skipped.first()
+    {
+      return Err(CveError::SchemaMismatch {
+        skipped: fetched.skipped.len(),
+        first_reason: first.reason().to_string(),
+      });
+    }
+    Ok(fetched)
   }
 
   fn get(&self, url: &str) -> Result<CveResponse, CveError> {
@@ -117,7 +131,7 @@ impl NvdClient {
 }
 
 impl CveSource for NvdClient {
-  fn published_between(&self, window: &TimeWindow) -> Result<Vec<Cve>, CveError> {
+  fn published_between(&self, window: &TimeWindow) -> Result<FetchedCves, CveError> {
     self.fetch_all(&format!(
       "pubStartDate={}&pubEndDate={}",
       format_time(window.start()),
@@ -125,7 +139,7 @@ impl CveSource for NvdClient {
     ))
   }
 
-  fn kev_added_between(&self, window: &TimeWindow) -> Result<Vec<Cve>, CveError> {
+  fn kev_added_between(&self, window: &TimeWindow) -> Result<FetchedCves, CveError> {
     self.fetch_all(&format!(
       "hasKev&kevStartDate={}&kevEndDate={}",
       format_time(window.start()),
@@ -141,13 +155,75 @@ fn format_time(t: DateTime<Utc>) -> String {
 
 #[cfg(test)]
 mod tests {
+  use std::io::{Read, Write};
+  use std::net::TcpListener;
+
   use chrono::TimeZone;
 
   use super::*;
+
+  /// 1リクエストだけ `body` を返すローカル HTTP サーバーを起動し、そのベース URL を返します。
+  fn serve_once(body: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+      let (mut stream, _) = listener.accept().unwrap();
+      let mut buf = [0u8; 4096];
+      let _ = stream.read(&mut buf);
+      let response = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        body.len()
+      );
+      stream.write_all(response.as_bytes()).unwrap();
+    });
+    format!("http://{addr}")
+  }
+
+  fn window() -> TimeWindow {
+    TimeWindow::last_24_hours(Utc.with_ymd_and_hms(2026, 12, 9, 0, 0, 0).unwrap())
+  }
 
   #[test]
   fn formats_time_for_nvd() {
     let t = Utc.with_ymd_and_hms(2026, 12, 8, 1, 2, 3).unwrap();
     assert_eq!(format_time(t), "2026-12-08T01:02:03.000Z");
+  }
+
+  #[test]
+  fn skips_invalid_records_and_keeps_valid_ones() {
+    let url = serve_once(
+      r#"{"totalResults":2,"vulnerabilities":[
+        {"cve":{"id":"CVE-2026-0001","published":"2026-12-08T00:00:00.000"}},
+        {"cve":{"id":"CVE-2026-0002","published":"broken"}}
+      ]}"#,
+    );
+    let client = NvdClient::new().unwrap().with_base_url(url);
+    let fetched = client.published_between(&window()).unwrap();
+    assert_eq!(fetched.cves.len(), 1);
+    assert_eq!(fetched.skipped.len(), 1);
+    assert_eq!(fetched.skipped[0].id(), Some("CVE-2026-0002"));
+  }
+
+  #[test]
+  fn fails_when_every_record_is_invalid() {
+    let url = serve_once(
+      r#"{"totalResults":2,"vulnerabilities":[
+        {"cve":{"id":"CVE-2026-0001"}},
+        {"cve":{"id":"CVE-2026-0002"}}
+      ]}"#,
+    );
+    let client = NvdClient::new().unwrap().with_base_url(url);
+    assert!(matches!(
+      client.published_between(&window()),
+      Err(CveError::SchemaMismatch { skipped: 2, .. })
+    ));
+  }
+
+  #[test]
+  fn empty_result_is_not_an_error() {
+    let url = serve_once(r#"{"totalResults":0,"vulnerabilities":[]}"#);
+    let client = NvdClient::new().unwrap().with_base_url(url);
+    let fetched = client.kev_added_between(&window()).unwrap();
+    assert!(fetched.cves.is_empty() && fetched.skipped.is_empty());
   }
 }

@@ -1,4 +1,4 @@
-use super::Exploitation;
+use super::{DomainError, Exploitation};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CvssVersion {
@@ -50,20 +50,28 @@ pub struct Cvss {
 }
 
 impl Cvss {
+  /// 基本値が 0.0〜10.0 の範囲外、またはベクター文字列が `CVSS:<version>/` で始まらない場合はエラーです。
   pub fn new(
     version: CvssVersion,
     base_score: f32,
     severity: impl Into<String>,
     vector: impl Into<String>,
     source: impl Into<String>,
-  ) -> Self {
-    Self {
+  ) -> Result<Self, DomainError> {
+    if !(0.0..=10.0).contains(&base_score) {
+      return Err(DomainError::InvalidCvssScore(base_score));
+    }
+    let vector = vector.into();
+    if !vector.starts_with(&format!("CVSS:{}/", version.as_str())) {
+      return Err(DomainError::InvalidCvssVector(vector));
+    }
+    Ok(Self {
       version,
       base_score,
       severity: severity.into(),
-      vector: vector.into(),
+      vector,
       source: source.into(),
-    }
+    })
   }
 
   pub fn version(&self) -> CvssVersion {
@@ -149,7 +157,8 @@ mod tests {
       "CRITICAL",
       "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H",
       "nvd@nist.gov",
-    );
+    )
+    .unwrap();
     assert_eq!(cvss.attack_vector(), Some(AttackVector::Network));
     assert_eq!(cvss.privileges_required(), Some(PrivilegesRequired::None));
     assert_eq!(cvss.user_interaction(), Some(UserInteraction::None));
@@ -165,10 +174,19 @@ mod tests {
       "MEDIUM",
       "CVSS:4.0/AV:L/AC:L/AT:N/PR:H/UI:P/VC:L/VI:N/VA:N/SC:N/SI:N/SA:N/E:A/MAV:N/MPR:N",
       "cna@example.com",
-    );
+    )
+    .unwrap();
     assert_eq!(cvss.attack_vector(), Some(AttackVector::Local));
     assert_eq!(cvss.privileges_required(), Some(PrivilegesRequired::High));
     assert_eq!(cvss.user_interaction(), Some(UserInteraction::Required));
     assert_eq!(cvss.exploitation(), Some(Exploitation::Active));
+  }
+
+  #[test]
+  fn rejects_out_of_range_score_and_mismatched_vector() {
+    let vector = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+    assert!(Cvss::new(CvssVersion::V3_1, 10.1, "", vector, "x").is_err());
+    assert!(Cvss::new(CvssVersion::V3_1, f32::NAN, "", vector, "x").is_err());
+    assert!(Cvss::new(CvssVersion::V4_0, 9.8, "", vector, "x").is_err());
   }
 }
