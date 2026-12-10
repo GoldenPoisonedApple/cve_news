@@ -1,0 +1,41 @@
+name: CI
+
+# mainにPRされたら実行
+on:
+  pull_request:
+    branches:
+      - main
+
+jobs:
+  test:
+    # release-pleaseが作成したPRはCIを実行しない
+    if: ${{ !startsWith(github.head_ref, 'release-please--branches--') }}
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        toolchain:
+          - "1.99" # MSRV
+          - stable # latest stable version
+
+
+    steps:
+      - uses: actions/checkout@v4
+
+      # rust environment setup
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ matrix.toolchain }}
+          components: rustfmt, clippy
+
+      # cache cargo dependencies
+      - uses: Swatinem/rust-cache@v2
+
+      # cargo deny check
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          rust-version: ${{ matrix.toolchain }}
+
+      # run ci
+      - run: make ci
