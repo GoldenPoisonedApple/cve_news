@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.1.2](https://github.com/GoldenPoisonedApple/cve_news/compare/cve_news-v0.1.1...cve_news-v0.1.2) (2026-12-10)
+
+
+### Features
+
+* CWE nameを取得 見た目変更 ([d0abf2f](https://github.com/GoldenPoisonedApple/cve_news/commit/d0abf2f320b0edf738db9aa92247a30107a20279))
+* KEV掲載と悪用済みは同じ意味なので統合 ([b83557e](https://github.com/GoldenPoisonedApple/cve_news/commit/b83557eebf6457c86bd0217c60f6a94eeada6da4))
+* 見た目修正 ([f7efce5](https://github.com/GoldenPoisonedApple/cve_news/commit/f7efce5bfaeb858aee8698b3fe16b8eb1e550ead))
+
 ## [0.1.1](https://github.com/GoldenPoisonedApple/cve_news/compare/cve_news-v0.1.0...cve_news-v0.1.1) (2026-12-10)
 
 
