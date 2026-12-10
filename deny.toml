@@ -95,6 +95,10 @@ allow = [
 		"ISC",
     "Apache-2.0",
 		"BSD-3-Clause",
+		# resvg の依存 (arrayref)
+		"BSD-2-Clause",
+		# resvg の依存 (fontdb -> slotmap, read-fonts -> foldhash)
+		"Zlib",
     #"Apache-2.0 WITH LLVM-exception",
 ]
 # The confidence threshold for detecting a license from license text.

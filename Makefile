@@ -52,7 +52,14 @@ ci:
 	cargo fmt --all -- --check
 
 
+# ---------------------------
+# アプリケーション関連
+# ---------------------------
+
 .PHONY: run
 run:
 	GEMINI_API_KEY=$(GEMINI_API_KEY) GEMINI_MODEL=gemini-3.8-flash cargo run --release
 	
+.PHONY: card-test
+card-test:
+	CARD_PREVIEW=1 cargo test -p cve_news
