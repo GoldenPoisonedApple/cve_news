@@ -1,5 +1,6 @@
 [package]
 name = "llm"
+version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 description = "LLM(Gemini) library"
