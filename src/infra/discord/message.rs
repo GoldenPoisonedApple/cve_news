@@ -132,13 +132,7 @@ fn skipped_text(skipped: &[SkippedRecord]) -> Option<String> {
   if skipped.is_empty() {
     return None;
   }
-  Some(
-    skipped
-      .iter()
-      .map(|s| format!("{}: {}", s.id().unwrap_or("(unknown)"), s.reason()))
-      .collect::<Vec<_>>()
-      .join("\n"),
-  )
+  Some(skipped.len().to_string())
 }
 
 #[cfg(test)]
@@ -210,7 +204,7 @@ mod tests {
         .starts_with("重要度 ")
     );
     assert_eq!(embed["fields"][1]["name"], "skipped");
-    assert_eq!(embed["fields"][1]["value"], "CVE-2026-0002: bad date");
+    assert_eq!(embed["fields"][1]["value"], "1");
     assert_eq!(embed["image"]["url"], "attachment://CVE-2026-0001.png");
     assert!(embed["timestamp"].is_string());
     assert_eq!(json["attachments"][0]["filename"], "CVE-2026-0001.png");
