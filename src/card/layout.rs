@@ -25,15 +25,38 @@ const VALUE_FONT: f32 = 26.0;
 const NOTE_FONT: f32 = 18.0;
 const DATE_FONT: f32 = 24.0;
 
-/// チップ1行分の高さ (文字 + 下線)。
-const CHIP_HEIGHT: f32 = 36.0;
-/// チップ上端から文字のベースラインまで。
-const CHIP_BASELINE: f32 = 24.0;
-/// チップ上端から下線の上端まで。
-const CHIP_UNDERLINE_Y: f32 = 30.0;
+/// チップの文字サイズと、それに合わせた縦方向の寸法。
+#[derive(Debug, Clone, Copy)]
+struct ChipStyle {
+  font: f32,
+  /// チップ1行分の高さ (文字 + 下線)。
+  height: f32,
+  /// チップ上端から文字のベースラインまで。
+  baseline: f32,
+  /// チップ上端から下線の上端まで。
+  underline_y: f32,
+}
+
+/// バッジや影響製品のチップ。
+const CHIP: ChipStyle = ChipStyle {
+  font: 21.0,
+  height: 36.0,
+  baseline: 24.0,
+  underline_y: 30.0,
+};
+/// CVSS ベクターと CWE 番号。CVSS 基本値の数値と同じ大きさにする。
+const LARGE_CHIP: ChipStyle = ChipStyle {
+  font: VALUE_FONT,
+  height: 42.0,
+  baseline: 29.0,
+  underline_y: 35.0,
+};
 const CHIP_GAP_X: f32 = 22.0;
+/// チップの本文と補足 (CWE の名称など) の間隔。
+const CHIP_DETAIL_GAP: f32 = 12.0;
+/// 補足の文字サイズ。本文の大きさによらず一定にする。
+const CHIP_DETAIL_FONT: f32 = 21.0;
 const CHIP_GAP_Y: f32 = 8.0;
-const CHIP_FONT: f32 = 21.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Anchor {
@@ -95,8 +118,8 @@ pub(super) fn layout(card: &CveCard) -> Scene {
   if let Some(kev) = &card.kev {
     b.kev(kev);
   }
-  b.chip_section("影響製品", &card.products);
-  b.chip_section("CWE", &card.cwes);
+  b.chip_section("影響製品", &card.products, CHIP);
+  b.chip_section("CWE", &card.cwes, LARGE_CHIP);
   b.divider();
   b.footer(&card.footer);
   b.finish()
@@ -138,7 +161,7 @@ impl Builder {
       theme::TEXT,
     );
     // バッジは ID の右に、文字のベースラインを ID に揃えて並べる
-    let badge_top = self.y + ID_SIZE - CHIP_BASELINE;
+    let badge_top = self.y + ID_SIZE - CHIP.baseline;
     self.chip_row(PADDING + id_width + 28.0, badge_top, &card.badges);
     self.y += ID_SIZE + 24.0;
 
@@ -255,24 +278,24 @@ impl Builder {
       let top = self.y;
       self.text(
         PADDING,
-        top + CHIP_BASELINE,
+        top + LARGE_CHIP.baseline,
         row.label,
         ROW_LABEL_FONT,
         Weight::Bold,
         theme::TEXT,
       );
       match &row.metrics {
-        Some(chips) => self.chip_flow(PADDING + ROW_LABEL_WIDTH, chips),
+        Some(chips) => self.chip_flow(PADDING + ROW_LABEL_WIDTH, chips, LARGE_CHIP),
         None => {
           self.text(
             PADDING + ROW_LABEL_WIDTH,
-            top + CHIP_BASELINE,
+            top + LARGE_CHIP.baseline,
             "評価なし",
             BODY_FONT,
             Weight::Regular,
             theme::TEXT_MUTED,
           );
-          self.y += CHIP_HEIGHT;
+          self.y += LARGE_CHIP.height;
         }
       }
       self.y += 6.0;
@@ -346,7 +369,7 @@ impl Builder {
     self.y += SECTION_GAP;
   }
 
-  fn chip_section(&mut self, title: &str, chips: &[Chip]) {
+  fn chip_section(&mut self, title: &str, chips: &[Chip], style: ChipStyle) {
     self.section_title(title);
     if chips.is_empty() {
       self.paragraph(
@@ -357,7 +380,7 @@ impl Builder {
         theme::TEXT_MUTED,
       );
     } else {
-      self.chip_flow(PADDING, chips);
+      self.chip_flow(PADDING, chips, style);
     }
     self.y += SECTION_GAP;
   }
@@ -423,57 +446,80 @@ impl Builder {
   /// 1行に収まる前提でチップを横に並べる (バッジ用)。
   fn chip_row(&mut self, mut x: f32, top: f32, chips: &[Chip]) {
     for chip in chips {
-      x += self.chip(x, top, chip) + CHIP_GAP_X;
+      x += self.chip(x, top, chip, CHIP) + CHIP_GAP_X;
     }
   }
 
   /// `left` から右端までの幅でチップを折り返しながら並べ、y を進める。
-  fn chip_flow(&mut self, left: f32, chips: &[Chip]) {
+  fn chip_flow(&mut self, left: f32, chips: &[Chip], style: ChipStyle) {
     let right = WIDTH - PADDING;
     let mut x = left;
     let mut top = self.y;
     for chip in chips {
-      let width = self.chip_width(chip).min(right - left);
+      let width = self.chip_width(chip, style).min(right - left);
       if x > left && x + width > right {
         x = left;
-        top += CHIP_HEIGHT + CHIP_GAP_Y;
+        top += style.height + CHIP_GAP_Y;
       }
-      x += self.chip(x, top, chip) + CHIP_GAP_X;
+      x += self.chip(x, top, chip, style) + CHIP_GAP_X;
     }
-    self.y = top + CHIP_HEIGHT;
+    self.y = top + style.height;
   }
 
-  fn chip_width(&self, chip: &Chip) -> f32 {
-    self.metrics.width(&chip.text, CHIP_FONT, Weight::Regular)
+  fn chip_width(&self, chip: &Chip, style: ChipStyle) -> f32 {
+    let text = self.metrics.width(&chip.text, style.font, Weight::Regular);
+    match &chip.detail {
+      Some(detail) => {
+        text + CHIP_DETAIL_GAP + self.metrics.width(detail, CHIP_DETAIL_FONT, Weight::Regular)
+      }
+      None => text,
+    }
   }
 
   /// チップを1つ描き、その幅を返す。収まらない文字列は末尾を省略する。
-  fn chip(&mut self, x: f32, top: f32, chip: &Chip) -> f32 {
-    let text = truncate(
-      self.metrics,
-      &chip.text,
-      CHIP_FONT,
-      Weight::Regular,
-      WIDTH - PADDING - x,
-    );
-    let width = self.metrics.width(&text, CHIP_FONT, Weight::Regular);
+  fn chip(&mut self, x: f32, top: f32, chip: &Chip, style: ChipStyle) -> f32 {
+    let right = WIDTH - PADDING;
+    let text = truncate(self.metrics, &chip.text, style.font, Weight::Regular, right - x);
+    let width = self.metrics.width(&text, style.font, Weight::Regular);
     self.text(
       x,
-      top + CHIP_BASELINE,
+      top + style.baseline,
       &text,
-      CHIP_FONT,
+      style.font,
       Weight::Regular,
       theme::CHIP_TEXT,
     );
-    self.rect(
-      x,
-      top + CHIP_UNDERLINE_Y,
-      width,
-      theme::CHIP_UNDERLINE_WIDTH,
-      theme::CHIP_UNDERLINE_WIDTH / 2.0,
-      theme::chip_underline(chip.tone),
+    if let Some(tone) = chip.tone {
+      self.rect(
+        x,
+        top + style.underline_y,
+        width,
+        theme::CHIP_UNDERLINE_WIDTH,
+        theme::CHIP_UNDERLINE_WIDTH / 2.0,
+        theme::chip_underline(tone),
+      );
+    }
+    let detail_x = x + width + CHIP_DETAIL_GAP;
+    let Some(detail) = chip.detail.as_deref().filter(|_| detail_x < right) else {
+      return width;
+    };
+    let detail = truncate(
+      self.metrics,
+      detail,
+      CHIP_DETAIL_FONT,
+      Weight::Regular,
+      right - detail_x,
     );
-    width
+    // 本文とベースラインを揃える
+    self.text(
+      detail_x,
+      top + style.baseline,
+      &detail,
+      CHIP_DETAIL_FONT,
+      Weight::Regular,
+      theme::CHIP_TEXT,
+    );
+    detail_x + self.metrics.width(&detail, CHIP_DETAIL_FONT, Weight::Regular) - x
   }
 
   fn rect(&mut self, x: f32, y: f32, width: f32, height: f32, radius: f32, fill: &'static str) {
@@ -621,9 +667,10 @@ mod tests {
     let mut b = Builder::new();
     let chip = Chip {
       text: "AV:N".to_string(),
-      tone: Tone::Danger,
+      detail: None,
+      tone: Some(Tone::Danger),
     };
-    let width = b.chip(PADDING, 0.0, &chip);
+    let width = b.chip(PADDING, 0.0, &chip, CHIP);
     let [text, underline] = b.shapes.as_slice() else {
       panic!("chip must be text and underline only");
     };
@@ -636,8 +683,57 @@ mod tests {
         if *w == width
           && *height == theme::CHIP_UNDERLINE_WIDTH
           && *fill == theme::chip_underline(Tone::Danger)
-          && *y == CHIP_UNDERLINE_Y
+          && *y == CHIP.underline_y
     ));
+  }
+
+  #[test]
+  fn chip_without_tone_has_no_underline() {
+    let mut b = Builder::new();
+    let chip = Chip {
+      text: "CWE-79".to_string(),
+      detail: None,
+      tone: None,
+    };
+    b.chip(PADDING, 0.0, &chip, CHIP);
+    assert!(matches!(b.shapes.as_slice(), [Shape::Text { .. }]));
+  }
+
+  #[test]
+  fn chip_detail_keeps_its_size_and_shares_baseline() {
+    let mut b = Builder::new();
+    let chip = Chip {
+      text: "CWE-79".to_string(),
+      detail: Some("Cross-site Scripting".to_string()),
+      tone: None,
+    };
+    let width = b.chip(PADDING, 0.0, &chip, LARGE_CHIP);
+    let [
+      Shape::Text {
+        y: id_y,
+        size: id_size,
+        fill: id_fill,
+        ..
+      },
+      Shape::Text {
+        x: detail_x,
+        y: detail_y,
+        size: detail_size,
+        fill: detail_fill,
+        ..
+      },
+    ] = b.shapes.as_slice()
+    else {
+      panic!("chip with detail must be two texts");
+    };
+    let id_width = b.metrics.width("CWE-79", LARGE_CHIP.font, Weight::Regular);
+    assert_eq!(*id_size, VALUE_FONT);
+    assert_eq!(*detail_size, CHIP_DETAIL_FONT);
+    assert_eq!(*id_fill, theme::CHIP_TEXT);
+    assert_eq!(*detail_fill, theme::CHIP_TEXT);
+    assert_eq!(id_y, detail_y);
+    assert_eq!(*detail_x, PADDING + id_width + CHIP_DETAIL_GAP);
+    assert_eq!(width, b.chip_width(&chip, LARGE_CHIP));
   }
 
   #[test]

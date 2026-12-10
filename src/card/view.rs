@@ -71,15 +71,32 @@ impl Severity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Chip {
   pub(super) text: String,
-  pub(super) tone: Tone,
+  /// 本文に続けて控えめに添える補足。
+  pub(super) detail: Option<String>,
+  /// `None` は強調を持たないことを表し、下線を引かない。
+  pub(super) tone: Option<Tone>,
 }
 
 impl Chip {
   fn new(text: impl Into<String>, tone: Tone) -> Self {
     Self {
       text: text.into(),
-      tone,
+      detail: None,
+      tone: Some(tone),
     }
+  }
+
+  fn plain(text: impl Into<String>) -> Self {
+    Self {
+      text: text.into(),
+      detail: None,
+      tone: None,
+    }
+  }
+
+  fn with_detail(mut self, detail: Option<impl Into<String>>) -> Self {
+    self.detail = detail.map(Into::into);
+    self
   }
 }
 
@@ -148,13 +165,7 @@ impl CveCard {
       cwes: cve
         .cwes()
         .iter()
-        .map(|cwe| {
-          if cwe.is_code_execution() {
-            Chip::new(format!("{} コード実行", cwe.as_str()), Tone::Danger)
-          } else {
-            Chip::new(cwe.as_str(), Tone::Neutral)
-          }
-        })
+        .map(|cwe| Chip::plain(cwe.as_str()).with_detail(cwe.name()))
         .collect(),
       footer: vec![
         format!("NVD Status: {}", status_label(cve.status())),
@@ -371,7 +382,7 @@ mod tests {
     );
     let danger: Vec<&str> = chips
       .iter()
-      .filter(|c| c.tone == Tone::Danger)
+      .filter(|c| c.tone == Some(Tone::Danger))
       .map(|c| c.text.as_str())
       .collect();
     assert_eq!(danger, ["AV:N", "PR:N", "S:C", "C:H"]);
@@ -386,7 +397,7 @@ mod tests {
     );
     let danger: Vec<&str> = chips
       .iter()
-      .filter(|c| c.tone == Tone::Danger)
+      .filter(|c| c.tone == Some(Tone::Danger))
       .map(|c| c.text.as_str())
       .collect();
     assert_eq!(danger, ["AC:L", "AT:N", "UI:N", "VC:H", "SA:H", "E:A"]);
@@ -452,13 +463,16 @@ mod tests {
   }
 
   #[test]
-  fn emphasizes_code_execution_cwe() {
+  fn shows_cwe_name_without_emphasis() {
     let cve = base().with_cwes([
       Cwe::parse("CWE-502").unwrap(),
-      Cwe::parse("CWE-79").unwrap(),
+      Cwe::parse("CWE-999999").unwrap(),
     ]);
     let cwes = CveCard::from_cve(&cve).cwes;
-    assert_eq!(cwes[0], Chip::new("CWE-502 コード実行", Tone::Danger));
-    assert_eq!(cwes[1], Chip::new("CWE-79", Tone::Neutral));
+    assert_eq!(
+      cwes[0],
+      Chip::plain("CWE-502").with_detail(Some("Deserialization of Untrusted Data"))
+    );
+    assert_eq!(cwes[1], Chip::plain("CWE-999999"));
   }
 }

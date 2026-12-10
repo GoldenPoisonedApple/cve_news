@@ -230,6 +230,7 @@ dependencies = [
 name = "cve"
 version = "0.1.1"
 dependencies = [
+ "cwenum",
  "reqwest",
  "serde",
  "serde_json",
@@ -253,6 +254,12 @@ dependencies = [
  "time",
  "url",
 ]
+
+[[package]]
+name = "cwenum"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "16ac0892bf69935cb08b6f91f09a2df73b276c22c817ace13973e199e105c1ba"
 
 [[package]]
 name = "data-url"

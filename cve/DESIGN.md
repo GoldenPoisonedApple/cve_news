@@ -139,7 +139,7 @@ classDiagram
   }
   class Cwe {
     +parse(str) Option
-    +is_code_execution() bool
+    +name() Option
   }
   class WatchedProduct {
     <<enumeration>>
@@ -299,7 +299,7 @@ CPE の `vendor:product` は `_` を空白に置き換え、CNA の表記と同�
 | CVSS >= 9.0 | 40 | 代表 CVSS の基本値 |
 | CVSS >= 8.0 | 20 | 同上（最上位の帯のみ） |
 | CVSS >= 7.0 | 10 | 同上（最上位の帯のみ） |
-| リモートコード実行 | 30 | CWE-94/95/77/78/502/434/917/1336、または説明文中の語 |
+| リモートコード実行 | 30 | 説明文中の語 |
 | 注目製品 | 15 | 後述。複数一致しても1回のみ |
 | 認証不要 | 5 | `PR:N` |
 | ネットワーク経由 | 5 | `AV:N` |
