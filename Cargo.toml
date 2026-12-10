@@ -25,8 +25,28 @@ resolver = "2"
 # .env
 dotenvy = "0.15.7"
 shirase-discord = "0.2.1"
+# CVE 取得
+cve = { path = "cve" }
+# CVE の解説生成 (Gemini)
+llm = { path = "llm" }
+# Gemini のリクエスト (generationConfig / tools)
+serde_json = "1.0.157"
+# Discord の添付ファイル
+bytes = "1.12.2"
+# Discord の URL
+url = "2.5.8"
+# SVG のラスタライズ (usvg / tiny-skia は再エクスポートを使う)
+resvg = "0.51.0"
+# 折り返し計算のための字形幅の計測 (resvg 内部と同じクレート)
+skrifa = "0.50.0"
+# エラー型
+thiserror = "2.0.21"
+# 日付の型 (cve の公開 API)
+time = "0.3.55"
 
 # cargo build --releaseには含まれない
 # --dev
 [dev-dependencies]
+# テスト用の Cve の生成
+time = { version = "0.3.55", features = ["macros"] }
 

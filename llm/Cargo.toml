@@ -4,16 +4,14 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
 description = "LLM(Gemini) library"
+license = "MIT"
 
 [dependencies]
 # Gemini API
-futures-util = "0.3.34"
-reqwest = { version = "0.13.5", features = ["json", "stream"] }
+reqwest = { version = "0.13.5", features = ["json", "blocking"] }
 # Serde
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"
-# 非同期ランタイム
-tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "time"] }
 
 # cargo build --releaseには含まれない
 # --dev
