@@ -165,10 +165,11 @@ impl CveCard {
 }
 
 fn badges(cve: &Cve) -> Vec<Chip> {
-  let mut badges = Vec::new();
-  if cve.is_in_kev() {
-    badges.push(Chip::new("KEV 掲載", Tone::Danger));
+  // KEV 掲載は NVD の cisaExploitAdd 経路（KevInfo）のみで示す。悪用状況バッジと併記しない。
+  if cve.kev().is_some() {
+    return vec![Chip::new("KEV 掲載", Tone::Danger)];
   }
+  let mut badges = Vec::new();
   // Option の None は判断材料が無いことを表すので、バッジ自体を出さない
   match cve.exploitation() {
     Some(Exploitation::Active) => badges.push(Chip::new("悪用確認済み", Tone::Danger)),
@@ -312,7 +313,7 @@ fn status_label(status: &VulnStatus) -> &str {
 
 #[cfg(test)]
 mod tests {
-  use cve::{AffectedProduct, CveId, Cwe};
+  use cve::{AffectedProduct, CveId, Cwe, KevInfo};
   use time::macros::{date, utc_datetime};
 
   use super::*;
@@ -403,6 +404,19 @@ mod tests {
   fn omits_empty_vendor() {
     let cve = base().with_products([AffectedProduct::new("", "standalone")]);
     assert_eq!(CveCard::from_cve(&cve).products[0].text, "standalone");
+  }
+
+  #[test]
+  fn kev_badge_supersedes_exploitation_badges() {
+    use time::macros::date;
+
+    let cve = base()
+      .with_kev(Some(KevInfo::new(date!(2026 - 12 - 09), None, None, None)))
+      .with_exploitation(Some(Exploitation::Active));
+    assert_eq!(
+      CveCard::from_cve(&cve).badges,
+      vec![Chip::new("KEV 掲載", Tone::Danger)]
+    );
   }
 
   #[test]
