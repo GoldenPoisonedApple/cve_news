@@ -17,6 +17,8 @@ Geminiの検索機能を使用可能なモデル
 gemini-2.5-flash-liteのみ
 検索機能さえつけなければgemini-3.8-flashが使えるんだが....
 
+プロンプト: [gemini.rs](src/infra/gemini.rs)
+
 ## 追加予定
 モデルの自動ロール選択機能
 
