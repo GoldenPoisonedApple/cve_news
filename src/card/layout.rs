@@ -470,7 +470,11 @@ impl Builder {
     let text = self.metrics.width(&chip.text, style.font, Weight::Regular);
     match &chip.detail {
       Some(detail) => {
-        text + CHIP_DETAIL_GAP + self.metrics.width(detail, CHIP_DETAIL_FONT, Weight::Regular)
+        text
+          + CHIP_DETAIL_GAP
+          + self
+            .metrics
+            .width(detail, CHIP_DETAIL_FONT, Weight::Regular)
       }
       None => text,
     }
@@ -479,7 +483,13 @@ impl Builder {
   /// チップを1つ描き、その幅を返す。収まらない文字列は末尾を省略する。
   fn chip(&mut self, x: f32, top: f32, chip: &Chip, style: ChipStyle) -> f32 {
     let right = WIDTH - PADDING;
-    let text = truncate(self.metrics, &chip.text, style.font, Weight::Regular, right - x);
+    let text = truncate(
+      self.metrics,
+      &chip.text,
+      style.font,
+      Weight::Regular,
+      right - x,
+    );
     let width = self.metrics.width(&text, style.font, Weight::Regular);
     self.text(
       x,
@@ -519,7 +529,11 @@ impl Builder {
       Weight::Regular,
       theme::CHIP_TEXT,
     );
-    detail_x + self.metrics.width(&detail, CHIP_DETAIL_FONT, Weight::Regular) - x
+    detail_x
+      + self
+        .metrics
+        .width(&detail, CHIP_DETAIL_FONT, Weight::Regular)
+      - x
   }
 
   fn rect(&mut self, x: f32, y: f32, width: f32, height: f32, radius: f32, fill: &'static str) {
