@@ -16,23 +16,30 @@ const ROW_LABEL_WIDTH: f32 = 72.0;
 const BAR_WIDTH: f32 = 560.0;
 const BAR_HEIGHT: f32 = 22.0;
 
-const CHIP_HEIGHT: f32 = 30.0;
-const CHIP_PADDING_X: f32 = 12.0;
-const CHIP_GAP: f32 = 8.0;
-const CHIP_FONT: f32 = 16.0;
+/// 文字サイズ。離れて見ても潰れないよう、補足情報でも 18px を下限にする。
+const TITLE_FONT: f32 = 26.0;
+const BODY_FONT: f32 = 22.0;
+const SECTION_FONT: f32 = 20.0;
+const ROW_LABEL_FONT: f32 = 22.0;
+const VALUE_FONT: f32 = 26.0;
+const NOTE_FONT: f32 = 18.0;
+const DATE_FONT: f32 = 24.0;
+
+/// チップ1行分の高さ (文字 + 下線)。
+const CHIP_HEIGHT: f32 = 36.0;
+/// チップ上端から文字のベースラインまで。
+const CHIP_BASELINE: f32 = 24.0;
+/// チップ上端から下線の上端まで。
+const CHIP_UNDERLINE_Y: f32 = 30.0;
+const CHIP_GAP_X: f32 = 22.0;
+const CHIP_GAP_Y: f32 = 8.0;
+const CHIP_FONT: f32 = 21.0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Anchor {
   Start,
   End,
   Middle,
-}
-
-/// 矩形の枠線。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(super) struct Border {
-  pub(super) color: &'static str,
-  pub(super) width: f32,
 }
 
 /// 配置済みの図形。座標は左上原点の px。
@@ -45,7 +52,6 @@ pub(super) enum Shape {
     height: f32,
     radius: f32,
     fill: &'static str,
-    border: Option<Border>,
   },
   /// `y` はベースライン。
   Text {
@@ -131,22 +137,28 @@ impl Builder {
       Weight::Bold,
       theme::TEXT,
     );
-    // バッジは ID の右に、ID の縦中央へ揃えて並べる
-    let badge_top = self.y + (ID_SIZE + 12.0 - CHIP_HEIGHT) / 2.0;
-    self.chip_row(PADDING + id_width + 20.0, badge_top, &card.badges);
+    // バッジは ID の右に、文字のベースラインを ID に揃えて並べる
+    let badge_top = self.y + ID_SIZE - CHIP_BASELINE;
+    self.chip_row(PADDING + id_width + 28.0, badge_top, &card.badges);
     self.y += ID_SIZE + 24.0;
 
     if let Some(title) = &card.title {
-      self.paragraph(title, 24.0, 34.0, Weight::Bold, theme::TEXT);
+      self.paragraph(title, TITLE_FONT, 38.0, Weight::Bold, theme::TEXT);
       self.y += 8.0;
     }
     if card.description.is_empty() {
-      self.paragraph("説明文なし", 20.0, 30.0, Weight::Regular, theme::TEXT_MUTED);
+      self.paragraph(
+        "説明文なし",
+        BODY_FONT,
+        34.0,
+        Weight::Regular,
+        theme::TEXT_MUTED,
+      );
     } else {
       self.paragraph(
         &card.description,
-        20.0,
-        30.0,
+        BODY_FONT,
+        34.0,
         Weight::Regular,
         theme::TEXT_SECONDARY,
       );
@@ -155,16 +167,17 @@ impl Builder {
 
   fn cvss_bars(&mut self, rows: &[CvssRow]) {
     self.section_title("CVSS 基本値");
-    const ROW_HEIGHT: f32 = 40.0;
+    const ROW_HEIGHT: f32 = 44.0;
     let track_x = PADDING + ROW_LABEL_WIDTH;
     for row in rows {
       let top = self.y;
-      let mid = top + BAR_HEIGHT / 2.0;
+      // 文字の縦中央をバーの縦中央に揃える (Noto Sans JP の字面は概ね 0.35em 下にベースラインがある)
+      let baseline = |size: f32| top + BAR_HEIGHT / 2.0 + size * 0.35;
       self.text(
         PADDING,
-        mid + 7.0,
+        baseline(ROW_LABEL_FONT),
         row.label,
-        20.0,
+        ROW_LABEL_FONT,
         Weight::Bold,
         theme::TEXT,
       );
@@ -178,14 +191,27 @@ impl Builder {
             self.rect(track_x, top, filled, BAR_HEIGHT, 4.0, color);
           }
           let value = format!("{:.1} {}", bar.score, bar.severity.label());
-          self.text(value_x, mid + 8.0, &value, 22.0, Weight::Bold, color);
-          let source_x = value_x + self.metrics.width(&value, 22.0, Weight::Bold) + 14.0;
-          let source = truncate(self.metrics, &bar.source, 15.0, WIDTH - PADDING - source_x);
+          self.text(
+            value_x,
+            baseline(VALUE_FONT),
+            &value,
+            VALUE_FONT,
+            Weight::Bold,
+            color,
+          );
+          let source_x = value_x + self.metrics.width(&value, VALUE_FONT, Weight::Bold) + 14.0;
+          let source = truncate(
+            self.metrics,
+            &bar.source,
+            NOTE_FONT,
+            Weight::Regular,
+            WIDTH - PADDING - source_x,
+          );
           self.text(
             source_x,
-            mid + 6.0,
+            baseline(NOTE_FONT),
             &source,
-            15.0,
+            NOTE_FONT,
             Weight::Regular,
             theme::TEXT_MUTED,
           );
@@ -193,9 +219,9 @@ impl Builder {
         None => {
           self.text(
             value_x,
-            mid + 7.0,
+            baseline(BODY_FONT),
             "評価なし",
-            20.0,
+            BODY_FONT,
             Weight::Regular,
             theme::TEXT_MUTED,
           );
@@ -212,15 +238,15 @@ impl Builder {
       let x = track_x + BAR_WIDTH * score / 10.0;
       self.shapes.push(Shape::Text {
         x,
-        y: self.y - 2.0,
+        y: self.y - 4.0,
         text: format!("{score:.0}"),
-        size: 13.0,
+        size: 16.0,
         weight: Weight::Regular,
         fill: theme::TEXT_MUTED,
         anchor,
       });
     }
-    self.y += SECTION_GAP - 12.0;
+    self.y += SECTION_GAP - 8.0;
   }
 
   fn vectors(&mut self, rows: &[CvssRow]) {
@@ -229,9 +255,9 @@ impl Builder {
       let top = self.y;
       self.text(
         PADDING,
-        top + CHIP_HEIGHT / 2.0 + 7.0,
+        top + CHIP_BASELINE,
         row.label,
-        20.0,
+        ROW_LABEL_FONT,
         Weight::Bold,
         theme::TEXT,
       );
@@ -240,26 +266,26 @@ impl Builder {
         None => {
           self.text(
             PADDING + ROW_LABEL_WIDTH,
-            top + CHIP_HEIGHT / 2.0 + 7.0,
+            top + CHIP_BASELINE,
             "評価なし",
-            20.0,
+            BODY_FONT,
             Weight::Regular,
             theme::TEXT_MUTED,
           );
           self.y += CHIP_HEIGHT;
         }
       }
-      self.y += 10.0;
+      self.y += 6.0;
     }
-    self.y += SECTION_GAP - 10.0;
+    self.y += SECTION_GAP - 6.0;
   }
 
   fn kev(&mut self, kev: &KevSection) {
     self.section_title("CISA KEV");
     // ラベル (上) / 点と線 (中) / 日付 (下) の3段
-    let label_y = self.y + 14.0;
-    let line_y = self.y + 34.0;
-    let date_y = self.y + 70.0;
+    let label_y = self.y + NOTE_FONT;
+    let line_y = self.y + 40.0;
+    let date_y = self.y + 80.0;
     let inset = 60.0;
     let (start, end) = (PADDING + inset, PADDING + CONTENT_WIDTH - inset);
     self.shapes.push(Shape::Line {
@@ -288,7 +314,7 @@ impl Builder {
         x,
         y: label_y,
         text: point.label.to_string(),
-        size: 15.0,
+        size: NOTE_FONT,
         weight: Weight::Regular,
         fill: theme::TEXT_MUTED,
         anchor: Anchor::Middle,
@@ -297,7 +323,7 @@ impl Builder {
         x,
         y: date_y,
         text: point.date.clone(),
-        size: 20.0,
+        size: DATE_FONT,
         weight: Weight::Bold,
         fill: if point.tone == Tone::Danger {
           color
@@ -307,12 +333,12 @@ impl Builder {
         anchor: Anchor::Middle,
       });
     }
-    self.y += 90.0;
+    self.y += 100.0;
     if let Some(action) = &kev.required_action {
       self.paragraph(
         &format!("必要な対応: {action}"),
-        18.0,
-        28.0,
+        BODY_FONT,
+        34.0,
         Weight::Regular,
         theme::TEXT_SECONDARY,
       );
@@ -323,7 +349,13 @@ impl Builder {
   fn chip_section(&mut self, title: &str, chips: &[Chip]) {
     self.section_title(title);
     if chips.is_empty() {
-      self.paragraph("情報なし", 18.0, 28.0, Weight::Regular, theme::TEXT_MUTED);
+      self.paragraph(
+        "情報なし",
+        BODY_FONT,
+        34.0,
+        Weight::Regular,
+        theme::TEXT_MUTED,
+      );
     } else {
       self.chip_flow(PADDING, chips);
     }
@@ -335,27 +367,27 @@ impl Builder {
     for item in items {
       self.text(
         x,
-        self.y + 16.0,
+        self.y + NOTE_FONT,
         item,
-        16.0,
+        NOTE_FONT,
         Weight::Regular,
         theme::TEXT_MUTED,
       );
-      x += self.metrics.width(item, 16.0, Weight::Regular) + 32.0;
+      x += self.metrics.width(item, NOTE_FONT, Weight::Regular) + 36.0;
     }
-    self.y += 16.0;
+    self.y += NOTE_FONT;
   }
 
   fn section_title(&mut self, title: &str) {
     self.text(
       PADDING,
-      self.y + 18.0,
+      self.y + SECTION_FONT,
       title,
-      18.0,
+      SECTION_FONT,
       Weight::Bold,
       theme::TEXT_MUTED,
     );
-    self.y += 18.0 + 14.0;
+    self.y += SECTION_FONT + 14.0;
   }
 
   fn divider(&mut self) {
@@ -391,7 +423,7 @@ impl Builder {
   /// 1行に収まる前提でチップを横に並べる (バッジ用)。
   fn chip_row(&mut self, mut x: f32, top: f32, chips: &[Chip]) {
     for chip in chips {
-      x += self.chip(x, top, chip) + CHIP_GAP;
+      x += self.chip(x, top, chip) + CHIP_GAP_X;
     }
   }
 
@@ -404,43 +436,42 @@ impl Builder {
       let width = self.chip_width(chip).min(right - left);
       if x > left && x + width > right {
         x = left;
-        top += CHIP_HEIGHT + CHIP_GAP;
+        top += CHIP_HEIGHT + CHIP_GAP_Y;
       }
-      x += self.chip(x, top, chip) + CHIP_GAP;
+      x += self.chip(x, top, chip) + CHIP_GAP_X;
     }
     self.y = top + CHIP_HEIGHT;
   }
 
   fn chip_width(&self, chip: &Chip) -> f32 {
-    self.metrics.width(&chip.text, CHIP_FONT, Weight::Bold) + CHIP_PADDING_X * 2.0
+    self.metrics.width(&chip.text, CHIP_FONT, Weight::Regular)
   }
 
   /// チップを1つ描き、その幅を返す。収まらない文字列は末尾を省略する。
   fn chip(&mut self, x: f32, top: f32, chip: &Chip) -> f32 {
-    let max_text = WIDTH - PADDING - x - CHIP_PADDING_X * 2.0;
-    let text = truncate(self.metrics, &chip.text, CHIP_FONT, max_text);
-    let width = self.metrics.width(&text, CHIP_FONT, Weight::Bold) + CHIP_PADDING_X * 2.0;
-    // 枠線は辺の中心に描かれるため、線幅の半分だけ内側に寄せて外形をチップの寸法に合わせる
-    let inset = theme::CHIP_BORDER_WIDTH / 2.0;
-    self.shapes.push(Shape::Rect {
-      x: x + inset,
-      y: top + inset,
-      width: width - inset * 2.0,
-      height: CHIP_HEIGHT - inset * 2.0,
-      radius: (CHIP_HEIGHT - inset * 2.0) / 2.0,
-      fill: theme::CHIP_FILL,
-      border: Some(Border {
-        color: theme::chip_border(chip.tone),
-        width: theme::CHIP_BORDER_WIDTH,
-      }),
-    });
+    let text = truncate(
+      self.metrics,
+      &chip.text,
+      CHIP_FONT,
+      Weight::Regular,
+      WIDTH - PADDING - x,
+    );
+    let width = self.metrics.width(&text, CHIP_FONT, Weight::Regular);
     self.text(
-      x + CHIP_PADDING_X,
-      top + CHIP_HEIGHT / 2.0 + CHIP_FONT * 0.35,
+      x,
+      top + CHIP_BASELINE,
       &text,
       CHIP_FONT,
-      Weight::Bold,
+      Weight::Regular,
       theme::CHIP_TEXT,
+    );
+    self.rect(
+      x,
+      top + CHIP_UNDERLINE_Y,
+      width,
+      theme::CHIP_UNDERLINE_WIDTH,
+      theme::CHIP_UNDERLINE_WIDTH / 2.0,
+      theme::chip_underline(chip.tone),
     );
     width
   }
@@ -453,7 +484,6 @@ impl Builder {
       height,
       radius,
       fill,
-      border: None,
     });
   }
 
@@ -508,15 +538,15 @@ fn wrap(metrics: &Metrics, text: &str, size: f32, weight: Weight, max_width: f32
 }
 
 /// `max_width` に収まらない場合、末尾を「…」に置き換えて切り詰める。
-fn truncate(metrics: &Metrics, text: &str, size: f32, max_width: f32) -> String {
-  if metrics.width(text, size, Weight::Bold) <= max_width {
+fn truncate(metrics: &Metrics, text: &str, size: f32, weight: Weight, max_width: f32) -> String {
+  if metrics.width(text, size, weight) <= max_width {
     return text.to_string();
   }
   let mut out = String::new();
   for c in text.chars() {
     out.push(c);
     out.push('…');
-    let over = metrics.width(&out, size, Weight::Bold) > max_width;
+    let over = metrics.width(&out, size, weight) > max_width;
     out.pop();
     if over {
       out.pop();
@@ -578,10 +608,36 @@ mod tests {
   #[test]
   fn truncates_with_ellipsis() {
     let m = Metrics::get();
-    let out = truncate(m, &"x".repeat(200), 16.0, 100.0);
-    assert!(out.ends_with('…'));
-    assert!(m.width(&out, 16.0, Weight::Bold) <= 100.0);
-    assert_eq!(truncate(m, "short", 16.0, 100.0), "short");
+    for weight in [Weight::Regular, Weight::Bold] {
+      let out = truncate(m, &"x".repeat(200), 16.0, weight, 100.0);
+      assert!(out.ends_with('…'));
+      assert!(m.width(&out, 16.0, weight) <= 100.0);
+      assert_eq!(truncate(m, "short", 16.0, weight, 100.0), "short");
+    }
+  }
+
+  #[test]
+  fn chip_is_text_with_underline_of_same_width() {
+    let mut b = Builder::new();
+    let chip = Chip {
+      text: "AV:N".to_string(),
+      tone: Tone::Danger,
+    };
+    let width = b.chip(PADDING, 0.0, &chip);
+    let [text, underline] = b.shapes.as_slice() else {
+      panic!("chip must be text and underline only");
+    };
+    assert!(
+      matches!(text, Shape::Text { text, weight: Weight::Regular, fill, .. } if text == "AV:N" && *fill == theme::CHIP_TEXT)
+    );
+    assert!(matches!(
+      underline,
+      Shape::Rect { width: w, height, fill, y, .. }
+        if *w == width
+          && *height == theme::CHIP_UNDERLINE_WIDTH
+          && *fill == theme::chip_underline(Tone::Danger)
+          && *y == CHIP_UNDERLINE_Y
+    ));
   }
 
   #[test]

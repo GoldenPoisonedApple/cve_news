@@ -9,17 +9,16 @@ pub(super) const TEXT_MUTED: &str = "#6B7280";
 pub(super) const TRACK: &str = "#E5E7EB";
 pub(super) const DIVIDER: &str = "#D1D5DB";
 
-/// チップやバッジは塗らずに枠線で示し、文字色は強調の度合いによらず固定する。
-pub(super) const CHIP_FILL: &str = BACKGROUND;
+/// チップやバッジは塗りも枠も持たず、文字の下線で強調の度合いを示す。文字色は強調の度合いによらず固定する。
 pub(super) const CHIP_TEXT: &str = "#000000";
-pub(super) const CHIP_BORDER_WIDTH: f32 = 1.5;
+pub(super) const CHIP_UNDERLINE_WIDTH: f32 = 3.0;
 
-/// チップやバッジの枠線色。
-pub(super) fn chip_border(tone: Tone) -> &'static str {
+/// チップやバッジの下線色。強調と通常の差が離れて見ても分かるよう、通常側は薄くする。
+pub(super) fn chip_underline(tone: Tone) -> &'static str {
   match tone {
     Tone::Danger => "#DC2626",
     Tone::Warning => "#D97706",
-    Tone::Neutral => "#374151",
+    Tone::Neutral => "#9CA3AF",
     Tone::Muted => "#D1D5DB",
   }
 }

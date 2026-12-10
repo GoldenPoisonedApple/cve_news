@@ -36,16 +36,10 @@ fn write_shape(out: &mut String, shape: &Shape) {
       height,
       radius,
       fill,
-      border,
-    } => {
-      let border = border.map_or_else(String::new, |b| {
-        format!(r#" stroke="{}" stroke-width="{}""#, b.color, b.width)
-      });
-      write!(
-        out,
-        r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{fill}"{border}/>"#
-      )
-    }
+    } => write!(
+      out,
+      r#"<rect x="{x}" y="{y}" width="{width}" height="{height}" rx="{radius}" fill="{fill}"/>"#
+    ),
     Shape::Text {
       x,
       y,
@@ -118,31 +112,6 @@ mod tests {
       escape("<script>&\"'\u{0007}ok"),
       "&lt;script&gt;&amp;&quot;&apos;ok"
     );
-  }
-
-  #[test]
-  fn serializes_border_only_when_present() {
-    let rect = |border| Shape::Rect {
-      x: 0.0,
-      y: 0.0,
-      width: 10.0,
-      height: 10.0,
-      radius: 2.0,
-      fill: "#fff",
-      border,
-    };
-    let mut plain = String::new();
-    write_shape(&mut plain, &rect(None));
-    assert!(!plain.contains("stroke"));
-    let mut outlined = String::new();
-    write_shape(
-      &mut outlined,
-      &rect(Some(super::super::layout::Border {
-        color: "#000",
-        width: 1.5,
-      })),
-    );
-    assert!(outlined.contains(r##"stroke="#000" stroke-width="1.5""##));
   }
 
   #[test]
