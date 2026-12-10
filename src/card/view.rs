@@ -71,15 +71,32 @@ impl Severity {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Chip {
   pub(super) text: String,
-  pub(super) tone: Tone,
+  /// 本文に続けて控えめに添える補足。
+  pub(super) detail: Option<String>,
+  /// `None` は強調を持たないことを表し、下線を引かない。
+  pub(super) tone: Option<Tone>,
 }
 
 impl Chip {
   fn new(text: impl Into<String>, tone: Tone) -> Self {
     Self {
       text: text.into(),
-      tone,
+      detail: None,
+      tone: Some(tone),
     }
+  }
+
+  fn plain(text: impl Into<String>) -> Self {
+    Self {
+      text: text.into(),
+      detail: None,
+      tone: None,
+    }
+  }
+
+  fn with_detail(mut self, detail: Option<impl Into<String>>) -> Self {
+    self.detail = detail.map(Into::into);
+    self
   }
 }
 
@@ -148,13 +165,7 @@ impl CveCard {
       cwes: cve
         .cwes()
         .iter()
-        .map(|cwe| {
-          if cwe.is_code_execution() {
-            Chip::new(format!("{} コード実行", cwe.as_str()), Tone::Danger)
-          } else {
-            Chip::new(cwe.as_str(), Tone::Neutral)
-          }
-        })
+        .map(|cwe| Chip::plain(cwe.as_str()).with_detail(cwe.name()))
         .collect(),
       footer: vec![
         format!("NVD Status: {}", status_label(cve.status())),
@@ -165,10 +176,11 @@ impl CveCard {
 }
 
 fn badges(cve: &Cve) -> Vec<Chip> {
-  let mut badges = Vec::new();
-  if cve.is_in_kev() {
-    badges.push(Chip::new("KEV 掲載", Tone::Danger));
+  // KEV 掲載は NVD の cisaExploitAdd 経路（KevInfo）のみで示す。悪用状況バッジと併記しない。
+  if cve.kev().is_some() {
+    return vec![Chip::new("KEV 掲載", Tone::Danger)];
   }
+  let mut badges = Vec::new();
   // Option の None は判断材料が無いことを表すので、バッジ自体を出さない
   match cve.exploitation() {
     Some(Exploitation::Active) => badges.push(Chip::new("悪用確認済み", Tone::Danger)),
@@ -312,7 +324,7 @@ fn status_label(status: &VulnStatus) -> &str {
 
 #[cfg(test)]
 mod tests {
-  use cve::{AffectedProduct, CveId, Cwe};
+  use cve::{AffectedProduct, CveId, Cwe, KevInfo};
   use time::macros::{date, utc_datetime};
 
   use super::*;
@@ -370,7 +382,7 @@ mod tests {
     );
     let danger: Vec<&str> = chips
       .iter()
-      .filter(|c| c.tone == Tone::Danger)
+      .filter(|c| c.tone == Some(Tone::Danger))
       .map(|c| c.text.as_str())
       .collect();
     assert_eq!(danger, ["AV:N", "PR:N", "S:C", "C:H"]);
@@ -385,7 +397,7 @@ mod tests {
     );
     let danger: Vec<&str> = chips
       .iter()
-      .filter(|c| c.tone == Tone::Danger)
+      .filter(|c| c.tone == Some(Tone::Danger))
       .map(|c| c.text.as_str())
       .collect();
     assert_eq!(danger, ["AC:L", "AT:N", "UI:N", "VC:H", "SA:H", "E:A"]);
@@ -403,6 +415,19 @@ mod tests {
   fn omits_empty_vendor() {
     let cve = base().with_products([AffectedProduct::new("", "standalone")]);
     assert_eq!(CveCard::from_cve(&cve).products[0].text, "standalone");
+  }
+
+  #[test]
+  fn kev_badge_supersedes_exploitation_badges() {
+    use time::macros::date;
+
+    let cve = base()
+      .with_kev(Some(KevInfo::new(date!(2026 - 12 - 09), None, None, None)))
+      .with_exploitation(Some(Exploitation::Active));
+    assert_eq!(
+      CveCard::from_cve(&cve).badges,
+      vec![Chip::new("KEV 掲載", Tone::Danger)]
+    );
   }
 
   #[test]
@@ -438,13 +463,16 @@ mod tests {
   }
 
   #[test]
-  fn emphasizes_code_execution_cwe() {
+  fn shows_cwe_name_without_emphasis() {
     let cve = base().with_cwes([
       Cwe::parse("CWE-502").unwrap(),
-      Cwe::parse("CWE-79").unwrap(),
+      Cwe::parse("CWE-999999").unwrap(),
     ]);
     let cwes = CveCard::from_cve(&cve).cwes;
-    assert_eq!(cwes[0], Chip::new("CWE-502 コード実行", Tone::Danger));
-    assert_eq!(cwes[1], Chip::new("CWE-79", Tone::Neutral));
+    assert_eq!(
+      cwes[0],
+      Chip::plain("CWE-502").with_detail(Some("Deserialization of Untrusted Data"))
+    );
+    assert_eq!(cwes[1], Chip::plain("CWE-999999"));
   }
 }

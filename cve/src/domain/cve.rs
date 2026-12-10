@@ -167,12 +167,11 @@ impl Cwe {
     &self.0
   }
 
-  /// コード実行に直結する弱点か。
-  pub fn is_code_execution(&self) -> bool {
-    const CODE_EXECUTION: [&str; 8] = [
-      "CWE-94", "CWE-95", "CWE-77", "CWE-78", "CWE-502", "CWE-434", "CWE-917", "CWE-1336",
-    ];
-    CODE_EXECUTION.contains(&self.0.as_str())
+  /// MITRE CWE の名称。`cwenum` に収録されていない CWE の場合は `None` です。
+  pub fn name(&self) -> Option<&'static str> {
+    cwenum::Cwe::try_from(self.0.as_str())
+      .ok()
+      .map(|cwe| cwe.name())
   }
 }
 
@@ -358,10 +357,18 @@ mod tests {
   }
 
   #[test]
+  fn resolves_cwe_name() {
+    assert_eq!(
+      Cwe::parse("CWE-78").unwrap().name(),
+      Some("Improper Neutralization of Special Elements used in an OS Command")
+    );
+    assert_eq!(Cwe::parse("CWE-999999").unwrap().name(), None);
+  }
+
+  #[test]
   fn rejects_pseudo_cwe() {
     assert!(Cwe::parse("NVD-CWE-noinfo").is_none());
-    assert!(Cwe::parse("CWE-78").unwrap().is_code_execution());
-    assert!(!Cwe::parse("CWE-79").unwrap().is_code_execution());
+    assert!(Cwe::parse("CWE-78").is_some());
   }
 
   #[test]

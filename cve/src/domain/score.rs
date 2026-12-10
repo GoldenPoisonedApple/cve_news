@@ -175,9 +175,6 @@ impl ScoringPolicy {
   }
 
   fn is_remote_code_execution(&self, cve: &Cve) -> bool {
-    if cve.cwes().iter().any(|cwe| cwe.is_code_execution()) {
-      return true;
-    }
     let description = cve.description().to_lowercase();
     Self::RCE_PHRASES.iter().any(|p| description.contains(p))
   }
@@ -200,7 +197,7 @@ mod tests {
   use time::macros::{date, utc_datetime};
 
   use super::*;
-  use crate::domain::{AffectedProduct, CveId, Cvss, CvssVersion, Cwe, KevInfo, VulnStatus};
+  use crate::domain::{AffectedProduct, CveId, Cvss, CvssVersion, KevInfo, VulnStatus};
 
   fn cve() -> Cve {
     cve_with_description("A vulnerability.")
@@ -220,6 +217,7 @@ mod tests {
   }
 
   const WORST_VECTOR: &str = "CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H";
+  const RCE_DESCRIPTION: &str = "Allows remote code execution via crafted request.";
 
   #[test]
   fn plain_cve_scores_zero() {
@@ -254,9 +252,7 @@ mod tests {
 
   #[test]
   fn worst_case_vector_adds_all_vector_points() {
-    let c = cve()
-      .with_cvss(cvss(9.8, WORST_VECTOR))
-      .with_cwes([Cwe::parse("CWE-78").unwrap()]);
+    let c = cve_with_description(RCE_DESCRIPTION).with_cvss(cvss(9.8, WORST_VECTOR));
     // CVSS 40 + RCE 30 + 認証不要 5 + ネットワーク 5 + 操作不要 5
     assert_eq!(ScoringPolicy.score(c).score().value(), 85);
   }
@@ -264,13 +260,11 @@ mod tests {
   #[test]
   fn watched_product_outranks_unknown_product_with_same_profile() {
     // 実データで上位が同点に張り付いた問題の回帰テスト。
-    let unknown = cve()
+    let unknown = cve_with_description(RCE_DESCRIPTION)
       .with_cvss(cvss(9.8, WORST_VECTOR))
-      .with_cwes([Cwe::parse("CWE-78").unwrap()])
       .with_products([AffectedProduct::new("Acme", "Widget")]);
-    let watched = cve()
+    let watched = cve_with_description(RCE_DESCRIPTION)
       .with_cvss(cvss(9.8, WORST_VECTOR))
-      .with_cwes([Cwe::parse("CWE-78").unwrap()])
       .with_products([AffectedProduct::new("OpenSSL", "OpenSSL")]);
     assert!(ScoringPolicy.score(watched).score() > ScoringPolicy.score(unknown).score());
   }
@@ -278,13 +272,11 @@ mod tests {
   #[test]
   fn cvss_band_outweighs_watched_product() {
     // 注目製品の加点だけでは、CVSS の帯1段の差（Critical と High）を覆さないことを確認します。
-    let unknown_critical = cve()
+    let unknown_critical = cve_with_description(RCE_DESCRIPTION)
       .with_cvss(cvss(9.8, WORST_VECTOR))
-      .with_cwes([Cwe::parse("CWE-78").unwrap()])
       .with_products([AffectedProduct::new("Acme", "Widget")]);
-    let watched_high = cve()
+    let watched_high = cve_with_description(RCE_DESCRIPTION)
       .with_cvss(cvss(8.8, "CVSS:3.1/AV:N/AC:L/PR:N/UI:R/S:U/C:H/I:H/A:H"))
-      .with_cwes([Cwe::parse("CWE-94").unwrap()])
       .with_products([AffectedProduct::new("Microsoft", "Windows Server 2025")]);
     assert!(
       ScoringPolicy.score(unknown_critical).score() > ScoringPolicy.score(watched_high).score()

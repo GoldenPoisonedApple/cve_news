@@ -361,10 +361,8 @@ CVE のすべての CVSS v4 評価の `E` と、CISA SSVC の `exploitation` の
 | メソッド | 戻り値 | 説明 |
 | --- | --- | --- |
 | `as_str()` | `&str` | `CWE-78` 形式の文字列 |
-| `is_code_execution()` | `bool` | コード実行に直結する弱点か（下記） |
+| `name()` | `Option<&'static str>` | MITRE CWE の名称（`cwenum` 2.0.0 の収録データ）。収録外の CWE は `None` |
 | `parse(&str)` | `Option<Cwe>` | `CWE-<数値>` のみ受け付ける（`NVD-CWE-noinfo` / `NVD-CWE-Other` は `None`） |
-
-`is_code_execution()` が `true` になる CWE: CWE-94, CWE-95, CWE-77, CWE-78, CWE-502, CWE-434, CWE-917, CWE-1336
 
 ---
 
@@ -388,7 +386,7 @@ CVE のすべての CVSS v4 評価の `E` と、CISA SSVC の `exploitation` の
 | `CriticalCvss(f32)` | 40 | `CVSS 9.8 (>= 9.0) +40` | 代表 CVSS が 9.0 以上 |
 | `HighCvss(f32)` | 20 | `CVSS 8.1 (>= 8.0) +20` | 代表 CVSS が 8.0 以上 9.0 未満 |
 | `ElevatedCvss(f32)` | 10 | `CVSS 7.5 (>= 7.0) +10` | 代表 CVSS が 7.0 以上 8.0 未満 |
-| `RemoteCodeExecution` | 30 | `リモートコード実行 +30` | コード実行系の CWE がある、または説明文に `remote code execution` / `arbitrary code` / `arbitrary command` を含む |
+| `RemoteCodeExecution` | 30 | `リモートコード実行 +30` | 説明文に `remote code execution` / `arbitrary code` / `arbitrary command` を含む |
 | `NoAuthentication` | 5 | `認証不要 +5` | 代表 CVSS が `PR:N` |
 | `NetworkAttack` | 5 | `ネットワーク経由で攻撃可能 +5` | 代表 CVSS が `AV:N` |
 | `NoUserInteraction` | 5 | `ユーザー操作不要 +5` | 代表 CVSS が `UI:N` |
