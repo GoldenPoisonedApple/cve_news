@@ -24,7 +24,7 @@ cp .env.example .env
 # setting your .env key
 
 # execute
-./cve_news-x86_64-unknown-linux-musl
+./cve_news
 ```
 
 ## Information source
