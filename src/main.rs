@@ -12,7 +12,7 @@ use llm::Gemini;
 use time::UtcDateTime;
 
 /// 1回の配信で扱う CVE の件数。
-const CVE_COUNT: usize = 3;
+const CVE_COUNT: usize = 2;
 
 fn main() -> ExitCode {
   // .env が無い場合は環境変数だけで動かす

@@ -153,6 +153,8 @@ impl Gemini {
     body: &impl Serialize,
   ) -> Result<reqwest::blocking::Response, BoxError> {
     let mut delay = Duration::from_millis(500);
+    // 再試行を使い切った際に原因を示せるよう、直近の失敗内容を保持します。
+    let mut last_error = String::new();
     for attempt in 0..=MAX_RETRIES {
       let result = self
         .http
@@ -160,29 +162,26 @@ impl Gemini {
         .header("x-goog-api-key", &self.api_key)
         .json(body)
         .send();
-      let retryable = match result {
+      match result {
         Ok(resp) if resp.status().is_success() => return Ok(resp),
         Ok(resp) => {
           let status = resp.status();
-          if status.as_u16() == 429 || status.is_server_error() {
-            true
-          } else {
-            // 原因の特定に本文が必要なため、本文ごとエラーにします。
-            let text = resp.text().unwrap_or_default();
-            return Err(format!("API エラーです(HTTP {status}): {text}").into());
+          // 原因の特定に本文が必要なため、本文ごとエラーにします。
+          let text = resp.text().unwrap_or_default();
+          last_error = format!("HTTP {status}: {text}");
+          if !(status.as_u16() == 429 || status.is_server_error()) {
+            return Err(format!("API エラーです({last_error})").into());
           }
         }
-        Err(e) if e.is_timeout() || e.is_connect() => true,
+        Err(e) if e.is_timeout() || e.is_connect() => last_error = e.to_string(),
         Err(e) => return Err(e.into()),
-      };
-      if retryable && attempt < MAX_RETRIES {
+      }
+      if attempt < MAX_RETRIES {
         std::thread::sleep(delay + jitter());
         delay *= 2;
-      } else {
-        return Err(format!("リトライ上限に達しました(URL: {url})").into());
       }
     }
-    unreachable!()
+    Err(format!("リトライ上限に達しました(URL: {url}, 直近のエラー: {last_error})").into())
   }
 }
 

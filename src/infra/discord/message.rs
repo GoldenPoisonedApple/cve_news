@@ -124,7 +124,7 @@ fn reasons_text(scored: &ScoredCve) -> String {
     .iter()
     .map(ToString::to_string)
     .collect::<Vec<_>>()
-    .join("\n")
+    .join(", ")
 }
 
 /// 除外レコードが無い場合はフィールド自体を省略するため `None` を返す。
