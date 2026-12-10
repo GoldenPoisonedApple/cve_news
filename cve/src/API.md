@@ -194,6 +194,7 @@ pub fn fetch_important_cves(now: DateTime<Utc>, n: usize) -> Result<ImportantCve
 | `status()` | `&VulnStatus` | NVD での分析状況 | 常にある |
 | `description()` | `&str` | 英語の説明文 | 空文字列 |
 | `cvss()` | `Option<&Cvss>` | スコアリングに使った代表 CVSS（1つ） | 評価が1件も無い場合（実測で全体の約4%） |
+| `cvss_of(CvssVersion)` | `Option<&Cvss>` | 指定バージョンの CVSS（代表 CVSS とは独立） | そのバージョンの評価が無い |
 | `kev()` | `Option<&KevInfo>` | CISA KEV への掲載情報 | KEV に未掲載 |
 | `exploitation()` | `Option<Exploitation>` | 悪用状況 | 判断材料が無い |
 | `products()` | `&[AffectedProduct]` | 影響を受ける製品（重複なし） | 空 |
@@ -212,6 +213,17 @@ pub fn fetch_important_cves(now: DateTime<Utc>, n: usize) -> Result<ImportantCve
 
 NVD 自身の評価（Primary）を CNA の評価（Secondary）より優先し、同じ種別の中では v3.1、v4.0、v3.0 の順に選ぶ。不正な評価（基本値が範囲外など）は候補から外す。そのため、`cvss().source()` が `nvd@nist.gov` とは限らない。
 
+### バージョン別 CVSS の選び方
+
+`cvss_of` はバージョンごとに1件を返す。同じバージョンの中では Primary を Secondary より優先し、不正な評価は候補から外す。v3.1 と v4.0 のベクター文字列を両方使う場合はこちらを用いる。
+
+```rust
+use cve::CvssVersion;
+
+let v31 = cve.cvss_of(CvssVersion::V3_1).map(|c| c.vector());
+let v40 = cve.cvss_of(CvssVersion::V4_0).map(|c| c.vector());
+```
+
 ### 生成・統合メソッド
 
 通常の利用では不要。テストや独自の `CveSource` 実装で使う。
@@ -220,6 +232,7 @@ NVD 自身の評価（Primary）を CNA の評価（Secondary）より優先し�
 | --- | --- |
 | `Cve::new(id, published, status, description)` | 必須項目で生成する。任意項目は空 |
 | `with_cvss(Option<Cvss>)` | 代表 CVSS を設定する |
+| `with_cvss_by_version(impl IntoIterator<Item = Cvss>)` | バージョン別 CVSS を設定する（同じバージョンは先に現れたものを採用） |
 | `with_kev(Option<KevInfo>)` | KEV 情報を設定する |
 | `with_exploitation(Option<Exploitation>)` | 悪用状況を設定する |
 | `with_products(impl IntoIterator<Item = AffectedProduct>)` | 製品を設定する（重複は除去される） |

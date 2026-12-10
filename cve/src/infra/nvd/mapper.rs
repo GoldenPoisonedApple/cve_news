@@ -63,6 +63,7 @@ pub fn to_domain(item: CveItem) -> Result<Cve, MappingError> {
       description,
     )
     .with_cvss(representative_cvss(&item.metrics))
+    .with_cvss_by_version(cvss_by_version(&item.metrics))
     .with_kev(kev(&item)?)
     .with_exploitation(exploitation(&item.metrics))
     .with_products(products(&item))
@@ -99,20 +100,38 @@ fn parse_date(field: &'static str, s: &str) -> Result<NaiveDate, MappingError> {
 /// v3.1 を優先するのは、スコアの閾値が v3.1 の分布を前提にしているためです。
 // 不正な評価は CVE 全体を除外せず、その評価だけを候補から外します。
 fn representative_cvss(metrics: &Metrics) -> Option<Cvss> {
-  let by_version = [
+  let by_version = metrics_by_version(metrics);
+  let pick = |primary: bool| {
+    by_version
+      .iter()
+      .find_map(|(version, list)| first_valid(*version, list, primary))
+  };
+  pick(true).or_else(|| pick(false))
+}
+
+/// バージョンごとに1件選びます。同じバージョン内では NVD の Primary を CNA の Secondary より優先します。
+fn cvss_by_version(metrics: &Metrics) -> Vec<Cvss> {
+  metrics_by_version(metrics)
+    .into_iter()
+    .filter_map(|(version, list)| {
+      first_valid(version, list, true).or_else(|| first_valid(version, list, false))
+    })
+    .collect()
+}
+
+fn metrics_by_version(metrics: &Metrics) -> [(CvssVersion, &[CvssMetric]); 3] {
+  [
     (CvssVersion::V3_1, &metrics.cvss_metric_v31),
     (CvssVersion::V4_0, &metrics.cvss_metric_v40),
     (CvssVersion::V3_0, &metrics.cvss_metric_v30),
-  ];
-  let pick = |primary: bool| {
-    by_version.iter().find_map(|(version, list)| {
-      list
-        .iter()
-        .filter(|m| (m.kind == "Primary") == primary)
-        .find_map(|m| to_cvss(*version, m).ok())
-    })
-  };
-  pick(true).or_else(|| pick(false))
+  ]
+}
+
+fn first_valid(version: CvssVersion, list: &[CvssMetric], primary: bool) -> Option<Cvss> {
+  list
+    .iter()
+    .filter(|m| (m.kind == "Primary") == primary)
+    .find_map(|m| to_cvss(version, m).ok())
 }
 
 fn to_cvss(version: CvssVersion, m: &CvssMetric) -> Result<Cvss, DomainError> {
@@ -228,6 +247,22 @@ mod tests {
   }
 
   #[test]
+  fn keeps_v31_and_v40_independently_of_representative() {
+    let cves = fixture();
+    let c = find(&cves, "CVE-2026-80325");
+    let v31 = c.cvss_of(CvssVersion::V3_1).unwrap();
+    assert_eq!(v31.source(), "nvd@nist.gov");
+    assert_eq!(v31.vector(), "CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:C/C:H/I:H/A:H");
+    let v40 = c.cvss_of(CvssVersion::V4_0).unwrap();
+    assert!(
+      v40
+        .vector()
+        .starts_with("CVSS:4.0/AV:N/AC:L/AT:N/PR:L/UI:N/")
+    );
+    assert!(c.cvss_of(CvssVersion::V3_0).is_none());
+  }
+
+  #[test]
   fn falls_back_to_cna_v40() {
     let cves = fixture();
     let cvss = find(&cves, "CVE-2026-140445").cvss().unwrap();
@@ -310,5 +345,6 @@ mod tests {
     }))
     .unwrap();
     assert_eq!(cve.cvss().unwrap().base_score(), 7.5);
+    assert_eq!(cve.cvss_of(CvssVersion::V3_1).unwrap().base_score(), 7.5);
   }
 }

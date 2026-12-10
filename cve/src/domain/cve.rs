@@ -2,7 +2,7 @@ use std::fmt;
 
 use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 
-use super::{Cvss, DomainError};
+use super::{Cvss, CvssVersion, DomainError};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct CveId(String);
@@ -197,6 +197,8 @@ pub struct Cve {
   description: String,
   /// スコアリングに用いる代表 CVSS。
   cvss: Option<Cvss>,
+  /// バージョンごとの CVSS 評価。各バージョン高々1件です。
+  cvss_by_version: Vec<Cvss>,
   kev: Option<KevInfo>,
   exploitation: Option<Exploitation>,
   products: Vec<AffectedProduct>,
@@ -216,6 +218,7 @@ impl Cve {
       status,
       description: description.into(),
       cvss: None,
+      cvss_by_version: Vec::new(),
       kev: None,
       exploitation: None,
       products: Vec::new(),
@@ -225,6 +228,18 @@ impl Cve {
 
   pub fn with_cvss(mut self, cvss: Option<Cvss>) -> Self {
     self.cvss = cvss;
+    self
+  }
+
+  /// 同じバージョンの評価が複数ある場合は、先に現れたものを採用します。
+  pub fn with_cvss_by_version(mut self, assessments: impl IntoIterator<Item = Cvss>) -> Self {
+    let mut by_version: Vec<Cvss> = Vec::new();
+    for cvss in assessments {
+      if !by_version.iter().any(|c| c.version() == cvss.version()) {
+        by_version.push(cvss);
+      }
+    }
+    self.cvss_by_version = by_version;
     self
   }
 
@@ -266,6 +281,11 @@ impl Cve {
 
   pub fn cvss(&self) -> Option<&Cvss> {
     self.cvss.as_ref()
+  }
+
+  /// 指定バージョンの CVSS 評価。代表 CVSS とは独立に保持します。
+  pub fn cvss_of(&self, version: CvssVersion) -> Option<&Cvss> {
+    self.cvss_by_version.iter().find(|c| c.version() == version)
   }
 
   pub fn kev(&self) -> Option<&KevInfo> {
@@ -362,6 +382,25 @@ mod tests {
       .with_cwes([Cwe::parse("CWE-78").unwrap(), Cwe::parse("CWE-78").unwrap()]);
     assert_eq!(cve.products().len(), 1);
     assert_eq!(cve.cwes().len(), 1);
+  }
+
+  #[test]
+  fn keeps_first_cvss_per_version() {
+    let cvss = |version: CvssVersion, prefix: &str, source: &str| {
+      Cvss::new(version, 5.0, "MEDIUM", format!("{prefix}/AV:N"), source).unwrap()
+    };
+    let id = CveId::parse("CVE-2026-0001").unwrap();
+    let cve = Cve::new(id, Utc::now(), VulnStatus::Received, "").with_cvss_by_version([
+      cvss(CvssVersion::V3_1, "CVSS:3.1", "nvd@nist.gov"),
+      cvss(CvssVersion::V3_1, "CVSS:3.1", "cna@example.com"),
+      cvss(CvssVersion::V4_0, "CVSS:4.0", "cna@example.com"),
+    ]);
+    assert_eq!(
+      cve.cvss_of(CvssVersion::V3_1).unwrap().source(),
+      "nvd@nist.gov"
+    );
+    assert!(cve.cvss_of(CvssVersion::V4_0).is_some());
+    assert!(cve.cvss_of(CvssVersion::V3_0).is_none());
   }
 
   #[test]

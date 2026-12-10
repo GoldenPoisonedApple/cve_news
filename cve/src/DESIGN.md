@@ -100,12 +100,14 @@ classDiagram
     -VulnStatus status
     -String description
     -Option~Cvss~ cvss
+    -Vec~Cvss~ cvss_by_version
     -Option~KevInfo~ kev
     -Option~Exploitation~ exploitation
     -Vec~AffectedProduct~ products
     -Vec~Cwe~ cwes
     +new(id, published, status, description) Cve
     +with_cvss() Cve
+    +with_cvss_by_version() Cve
     +with_kev() Cve
     +with_products() Cve
     +is_rejected() bool
@@ -260,6 +262,7 @@ flowchart TD
 
 - v3.1 を優先するのは、スコアの閾値（9.0 / 8.0 / 7.0）が v3.1 の分布を前提にしているため。
 - 不変条件に違反する評価（値域外など）は、その評価だけを候補から外し、次の候補へ進む。CVE 自体は除外しない。
+- 代表 CVSS とは別に、バージョンごとに1件（Primary 優先）を `cvss_by_version` として保持する。v3.1 と v4.0 のベクターは尺度が異なり相互変換できないため、代表の選択とは独立させ、スコアリングに影響させない。
 
 ### 5.2 悪用状況の導出
 
