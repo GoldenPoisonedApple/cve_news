@@ -58,7 +58,7 @@ ci:
 
 .PHONY: run
 run:
-	GEMINI_API_KEY=$(GEMINI_API_KEY) GEMINI_MODEL=gemini-3.8-flash cargo run --release
+	GEMINI_API_KEY=$(GEMINI_API_KEY) GEMINI_MODEL=$(GEMINI_MODEL) DISCORD_WEBHOOK=$(DISCORD_WEBHOOK) cargo run --release
 	
 .PHONY: card-test
 card-test:

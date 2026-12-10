@@ -241,13 +241,17 @@ dependencies = [
 name = "cve_news"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "cve",
  "dotenvy",
+ "llm",
  "resvg",
+ "serde_json",
  "shirase-discord",
  "skrifa",
  "thiserror",
  "time",
+ "url",
 ]
 
 [[package]]
