@@ -20,7 +20,7 @@ sha256sum -c cve_news-x86_64-unknown-linux-musl.tar.gz.sha256
 tar -xzf cve_news-x86_64-unknown-linux-musl.tar.gz
 
 # env
-cp .env.example .env
+curl -fsSL -o .env https://github.com/GoldenPoisonedApple/cve_news/blob/main/.env.example
 # setting your .env key
 
 # execute
