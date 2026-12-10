@@ -2,9 +2,11 @@ use std::sync::Mutex;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, Utc};
 use reqwest::StatusCode;
 use reqwest::blocking::Client;
+use time::UtcDateTime;
+use time::format_description::BorrowedFormatItem;
+use time::macros::format_description;
 
 use super::dto::CveResponse;
 use super::mapper;
@@ -149,8 +151,12 @@ impl CveSource for NvdClient {
 }
 
 // `+` を含むオフセット表記は URL エンコードが必要になるため、UTC の `Z` 表記に揃えます。
-fn format_time(t: DateTime<Utc>) -> String {
-  t.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+const NVD_TIME: &[BorrowedFormatItem<'_>] =
+  format_description!("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond digits:3]Z");
+
+fn format_time(t: UtcDateTime) -> String {
+  t.format(NVD_TIME)
+    .expect("UtcDateTime has every component of NVD_TIME")
 }
 
 #[cfg(test)]
@@ -158,7 +164,7 @@ mod tests {
   use std::io::{Read, Write};
   use std::net::TcpListener;
 
-  use chrono::TimeZone;
+  use time::macros::utc_datetime;
 
   use super::*;
 
@@ -180,12 +186,12 @@ mod tests {
   }
 
   fn window() -> TimeWindow {
-    TimeWindow::last_24_hours(Utc.with_ymd_and_hms(2026, 12, 9, 0, 0, 0).unwrap())
+    TimeWindow::last_24_hours(utc_datetime!(2026-12-09 0:00))
   }
 
   #[test]
   fn formats_time_for_nvd() {
-    let t = Utc.with_ymd_and_hms(2026, 12, 8, 1, 2, 3).unwrap();
+    let t = utc_datetime!(2026-12-08 1:02:03);
     assert_eq!(format_time(t), "2026-12-08T01:02:03.000Z");
   }
 

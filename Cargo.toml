@@ -33,10 +33,12 @@ resvg = "0.51.0"
 skrifa = "0.50.0"
 # エラー型
 thiserror = "2.0.21"
+# 日付の型 (cve の公開 API)
+time = "0.3.55"
 
 # cargo build --releaseには含まれない
 # --dev
 [dev-dependencies]
 # テスト用の Cve の生成
-chrono = "0.4.45"
+time = { version = "0.3.55", features = ["macros"] }
 

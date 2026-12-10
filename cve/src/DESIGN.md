@@ -3,7 +3,7 @@
 NVD API 2.0 から直近24時間の CVE を取得し、重要度の高い順に上位 n 件を返す同期ライブラリ。1日1回の呼び出しを想定する。
 
 ```rust
-let result = cve::fetch_important_cves(chrono::Utc::now(), 10)?;
+let result = cve::fetch_important_cves(time::UtcDateTime::now(), 10)?;
 for scored in result.items() { /* 重要度順 */ }
 for skipped in result.skipped() { /* 変換できず除外したレコード */ }
 ```
@@ -96,7 +96,7 @@ cve/src/
 classDiagram
   class Cve {
     -CveId id
-    -DateTime published
+    -UtcDateTime published
     -VulnStatus status
     -String description
     -Option~Cvss~ cvss
@@ -112,7 +112,7 @@ classDiagram
     +with_products() Cve
     +is_rejected() bool
     +is_in_kev() bool
-    +latest_event_at() DateTime
+    +latest_event_at() UtcDateTime
     +merge(other) Cve
   }
   class CveId {
@@ -130,8 +130,8 @@ classDiagram
     +exploitation() Option
   }
   class KevInfo {
-    -NaiveDate date_added
-    -Option~NaiveDate~ due_date
+    -Date date_added
+    -Option~Date~ due_date
   }
   class AffectedProduct {
     +new(vendor, product)

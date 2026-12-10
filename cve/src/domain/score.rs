@@ -197,7 +197,7 @@ impl ScoringPolicy {
 
 #[cfg(test)]
 mod tests {
-  use chrono::{NaiveDate, TimeZone, Utc};
+  use time::macros::{date, utc_datetime};
 
   use super::*;
   use crate::domain::{AffectedProduct, CveId, Cvss, CvssVersion, Cwe, KevInfo, VulnStatus};
@@ -209,7 +209,7 @@ mod tests {
   fn cve_with_description(description: &str) -> Cve {
     Cve::new(
       CveId::parse("CVE-2026-0001").unwrap(),
-      Utc.with_ymd_and_hms(2026, 12, 8, 0, 0, 0).unwrap(),
+      utc_datetime!(2026-12-08 0:00),
       VulnStatus::Received,
       description,
     )
@@ -230,12 +230,7 @@ mod tests {
 
   #[test]
   fn kev_adds_100() {
-    let kev = KevInfo::new(
-      NaiveDate::from_ymd_opt(2026, 12, 8).unwrap(),
-      None,
-      None,
-      None,
-    );
+    let kev = KevInfo::new(date!(2026 - 12 - 08), None, None, None);
     let c = cve().with_kev(Some(kev));
     assert_eq!(ScoringPolicy.score(c).score().value(), 100);
   }

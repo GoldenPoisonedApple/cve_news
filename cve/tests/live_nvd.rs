@@ -1,4 +1,4 @@
-use chrono::Utc;
+use time::UtcDateTime;
 
 // 実際の NVD API を呼び出すため、通常のテストからは除外します。
 // 実行: cargo test -p cve --test live_nvd -- --ignored --nocapture
@@ -6,7 +6,7 @@ use chrono::Utc;
 #[ignore]
 fn fetches_important_cves_from_nvd() {
   let n = 10;
-  let result = cve::fetch_important_cves(Utc::now(), n).unwrap();
+  let result = cve::fetch_important_cves(UtcDateTime::now(), n).unwrap();
   let items = result.items();
   assert!(items.len() <= n);
   assert!(items.windows(2).all(|w| w[0].score() >= w[1].score()));

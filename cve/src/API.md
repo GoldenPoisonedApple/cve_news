@@ -48,16 +48,16 @@ flowchart TD
 ```toml
 [dependencies]
 cve = { path = "cve" }
-chrono = "0.4"
+time = "0.3"
 ```
 
 ### 最小例
 
 ```rust
-use chrono::Utc;
+use time::UtcDateTime;
 
 fn main() -> Result<(), cve::CveError> {
-  let result = cve::fetch_important_cves(Utc::now(), 10)?;
+  let result = cve::fetch_important_cves(UtcDateTime::now(), 10)?;
 
   for scored in result.items() {
     let cve = scored.cve();
@@ -114,7 +114,7 @@ fn format(scored: &cve::ScoredCve) -> String {
 | 所要時間 | 約12秒。NVD API をキーなしで呼ぶため、リクエスト間に6秒の待機が入る |
 | 呼び出し頻度 | 1日1回を想定。短い間隔で繰り返すと NVD のレート制限に掛かる |
 | 説明文の言語 | 英語のみ（NVD が英語で提供するため） |
-| 時刻 | すべて UTC（`chrono::DateTime<Utc>`） |
+| 時刻 | すべて UTC（`time::UtcDateTime`）。日付のみの値は `time::Date` |
 
 ---
 
@@ -123,12 +123,12 @@ fn format(scored: &cve::ScoredCve) -> String {
 ### `fetch_important_cves`
 
 ```rust
-pub fn fetch_important_cves(now: DateTime<Utc>, n: usize) -> Result<ImportantCves, CveError>
+pub fn fetch_important_cves(now: UtcDateTime, n: usize) -> Result<ImportantCves, CveError>
 ```
 
 | 引数 | 型 | 説明 |
 | --- | --- | --- |
-| `now` | `chrono::DateTime<Utc>` | 基準時刻。`now - 24時間` から `now` までが対象期間 |
+| `now` | `time::UtcDateTime` | 基準時刻。`now - 24時間` から `now` までが対象期間 |
 | `n` | `usize` | 返す最大件数。1以上であること（0 は `CveError::InvalidArgument`） |
 
 対象となる CVE:
@@ -190,7 +190,7 @@ pub fn fetch_important_cves(now: DateTime<Utc>, n: usize) -> Result<ImportantCve
 | メソッド | 戻り値 | 説明 | 値が無い場合 |
 | --- | --- | --- | --- |
 | `id()` | `&CveId` | CVE ID | 常にある |
-| `published()` | `DateTime<Utc>` | NVD での公開日時 | 常にある |
+| `published()` | `UtcDateTime` | NVD での公開日時 | 常にある |
 | `status()` | `&VulnStatus` | NVD での分析状況 | 常にある |
 | `description()` | `&str` | 英語の説明文 | 空文字列 |
 | `cvss()` | `Option<&Cvss>` | スコアリングに使った代表 CVSS（1つ） | 評価が1件も無い場合（実測で全体の約4%） |
@@ -207,7 +207,7 @@ pub fn fetch_important_cves(now: DateTime<Utc>, n: usize) -> Result<ImportantCve
 | `is_in_kev()` | `bool` | `kev().is_some()` と同じ |
 | `is_rejected()` | `bool` | `status()` が `Rejected` か。結果に含まれる CVE では常に `false` |
 | `nvd_url()` | `String` | NVD の詳細ページの URL |
-| `latest_event_at()` | `DateTime<Utc>` | 公開日時と KEV 追加日（00:00 UTC とみなす）の遅い方 |
+| `latest_event_at()` | `UtcDateTime` | 公開日時と KEV 追加日（00:00 UTC とみなす）の遅い方 |
 
 ### 代表 CVSS の選び方
 
@@ -333,8 +333,8 @@ CVE のすべての CVSS v4 評価の `E` と、CISA SSVC の `exploitation` の
 
 | メソッド | 戻り値 | 説明 |
 | --- | --- | --- |
-| `date_added()` | `NaiveDate` | KEV への追加日（時刻は持たない） |
-| `due_date()` | `Option<NaiveDate>` | 米国連邦機関に課される対応期限 |
+| `date_added()` | `Date` | KEV への追加日（時刻は持たない） |
+| `due_date()` | `Option<Date>` | 米国連邦機関に課される対応期限 |
 | `required_action()` | `Option<&str>` | CISA が求める対応（英語） |
 | `vulnerability_name()` | `Option<&str>` | CISA が付けた脆弱性名（英語） |
 | `new(date_added, due_date, required_action, vulnerability_name)` | `KevInfo` | 生成 |
@@ -458,7 +458,7 @@ CVE のすべての CVSS v4 評価の `E` と、CISA SSVC の `exploitation` の
 | `InvalidArgument(String)` | `invalid argument: ...` | `n == 0` | 呼び出し側の修正 |
 
 ```rust
-match cve::fetch_important_cves(Utc::now(), 10) {
+match cve::fetch_important_cves(time::UtcDateTime::now(), 10) {
   Ok(result) => { /* ... */ }
   Err(cve::CveError::RateLimited { .. }) => { /* 後で再試行 */ }
   Err(cve::CveError::SchemaMismatch { first_reason, .. }) => { /* 形式変更の可能性 */ }
@@ -534,8 +534,8 @@ pub trait CveSource {
 | メソッド | 戻り値 | 説明 |
 | --- | --- | --- |
 | `last_24_hours(now)` | `TimeWindow` | `now - 24時間` から `now` まで |
-| `start()` | `DateTime<Utc>` | 期間の開始 |
-| `end()` | `DateTime<Utc>` | 期間の終了 |
+| `start()` | `UtcDateTime` | 期間の開始 |
+| `end()` | `UtcDateTime` | 期間の終了 |
 
 ### `ScoringPolicy`
 
@@ -560,7 +560,7 @@ impl CveSource for FakeSource {
 }
 
 let service = ImportantCveService::new(FakeSource(FetchedCves::default()));
-let result = service.top(chrono::Utc::now(), 10)?;
+let result = service.top(time::UtcDateTime::now(), 10)?;
 ```
 
 ---

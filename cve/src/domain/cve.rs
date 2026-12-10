@@ -1,6 +1,6 @@
 use std::fmt;
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use time::{Date, Time, UtcDateTime};
 
 use super::{Cvss, CvssVersion, DomainError};
 
@@ -71,16 +71,16 @@ impl VulnStatus {
 /// CISA KEV (Known Exploited Vulnerabilities) カタログへの掲載情報。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KevInfo {
-  date_added: NaiveDate,
-  due_date: Option<NaiveDate>,
+  date_added: Date,
+  due_date: Option<Date>,
   required_action: Option<String>,
   vulnerability_name: Option<String>,
 }
 
 impl KevInfo {
   pub fn new(
-    date_added: NaiveDate,
-    due_date: Option<NaiveDate>,
+    date_added: Date,
+    due_date: Option<Date>,
     required_action: Option<String>,
     vulnerability_name: Option<String>,
   ) -> Self {
@@ -92,12 +92,12 @@ impl KevInfo {
     }
   }
 
-  pub fn date_added(&self) -> NaiveDate {
+  pub fn date_added(&self) -> Date {
     self.date_added
   }
 
   /// 米国連邦機関に課される対応期限。
-  pub fn due_date(&self) -> Option<NaiveDate> {
+  pub fn due_date(&self) -> Option<Date> {
     self.due_date
   }
 
@@ -110,8 +110,8 @@ impl KevInfo {
   }
 
   /// KEV への追加日の 00:00 (UTC)。KEV の追加日は時刻を持たないためです。
-  fn added_at(&self) -> DateTime<Utc> {
-    self.date_added.and_time(NaiveTime::MIN).and_utc()
+  fn added_at(&self) -> UtcDateTime {
+    UtcDateTime::new(self.date_added, Time::MIDNIGHT)
   }
 }
 
@@ -191,7 +191,7 @@ pub enum Exploitation {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Cve {
   id: CveId,
-  published: DateTime<Utc>,
+  published: UtcDateTime,
   status: VulnStatus,
   /// 英語の説明文。
   description: String,
@@ -208,7 +208,7 @@ pub struct Cve {
 impl Cve {
   pub fn new(
     id: CveId,
-    published: DateTime<Utc>,
+    published: UtcDateTime,
     status: VulnStatus,
     description: impl Into<String>,
   ) -> Self {
@@ -267,7 +267,7 @@ impl Cve {
     &self.id
   }
 
-  pub fn published(&self) -> DateTime<Utc> {
+  pub fn published(&self) -> UtcDateTime {
     self.published
   }
 
@@ -317,7 +317,7 @@ impl Cve {
   }
 
   /// 直近の出来事（KEV への追加または公開）の日時。並び替えに用います。
-  pub fn latest_event_at(&self) -> DateTime<Utc> {
+  pub fn latest_event_at(&self) -> UtcDateTime {
     self
       .kev
       .as_ref()
@@ -345,6 +345,8 @@ fn dedup<T: PartialEq>(items: impl IntoIterator<Item = T>) -> Vec<T> {
 
 #[cfg(test)]
 mod tests {
+  use time::macros::date;
+
   use super::*;
 
   #[test]
@@ -374,7 +376,7 @@ mod tests {
   #[test]
   fn deduplicates_products_and_cwes() {
     let id = CveId::parse("CVE-2026-0001").unwrap();
-    let cve = Cve::new(id, Utc::now(), VulnStatus::Received, "")
+    let cve = Cve::new(id, UtcDateTime::now(), VulnStatus::Received, "")
       .with_products([
         AffectedProduct::new("a", "b"),
         AffectedProduct::new("a", "b"),
@@ -390,7 +392,7 @@ mod tests {
       Cvss::new(version, 5.0, "MEDIUM", format!("{prefix}/AV:N"), source).unwrap()
     };
     let id = CveId::parse("CVE-2026-0001").unwrap();
-    let cve = Cve::new(id, Utc::now(), VulnStatus::Received, "").with_cvss_by_version([
+    let cve = Cve::new(id, UtcDateTime::now(), VulnStatus::Received, "").with_cvss_by_version([
       cvss(CvssVersion::V3_1, "CVSS:3.1", "nvd@nist.gov"),
       cvss(CvssVersion::V3_1, "CVSS:3.1", "cna@example.com"),
       cvss(CvssVersion::V4_0, "CVSS:4.0", "cna@example.com"),
@@ -406,13 +408,8 @@ mod tests {
   #[test]
   fn merge_keeps_kev_from_either_record() {
     let id = CveId::parse("CVE-2026-0001").unwrap();
-    let kev = KevInfo::new(
-      NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
-      None,
-      None,
-      None,
-    );
-    let plain = Cve::new(id.clone(), Utc::now(), VulnStatus::Received, "");
+    let kev = KevInfo::new(date!(2026 - 12 - 09), None, None, None);
+    let plain = Cve::new(id.clone(), UtcDateTime::now(), VulnStatus::Received, "");
     let with_kev = plain.clone().with_kev(Some(kev));
     assert!(with_kev.clone().merge(plain.clone()).is_in_kev());
     assert!(plain.merge(with_kev).is_in_kev());

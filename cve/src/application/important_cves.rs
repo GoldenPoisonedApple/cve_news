@@ -1,7 +1,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use chrono::{DateTime, Utc};
+use time::UtcDateTime;
 
 use crate::domain::{CveId, CveSource, ScoredCve, ScoringPolicy, SkippedRecord, TimeWindow};
 use crate::error::CveError;
@@ -44,7 +44,7 @@ impl<S: CveSource> ImportantCveService<S> {
   }
 
   /// `now` から24時間以内に公開、または KEV に追加された CVE のうち、重要度の高い順に最大 `n` 件を返します。
-  pub fn top(&self, now: DateTime<Utc>, n: usize) -> Result<ImportantCves, CveError> {
+  pub fn top(&self, now: UtcDateTime, n: usize) -> Result<ImportantCves, CveError> {
     if n == 0 {
       return Err(CveError::InvalidArgument("n must be greater than 0".into()));
     }
@@ -92,7 +92,7 @@ fn compare_importance(a: &ScoredCve, b: &ScoredCve) -> Ordering {
 
 #[cfg(test)]
 mod tests {
-  use chrono::{NaiveDate, TimeZone};
+  use time::macros::{date, utc_datetime};
 
   use super::*;
   use crate::domain::{Cve, Cvss, CvssVersion, FetchedCves, KevInfo, VulnStatus};
@@ -120,19 +120,15 @@ mod tests {
     }
   }
 
-  fn now() -> DateTime<Utc> {
-    Utc.with_ymd_and_hms(2026, 12, 9, 10, 0, 0).unwrap()
+  fn now() -> UtcDateTime {
+    utc_datetime!(2026-12-09 10:00)
   }
 
   fn cve(id: &str, score: Option<f32>) -> Cve {
-    cve_published(
-      id,
-      score,
-      Utc.with_ymd_and_hms(2026, 12, 9, 1, 0, 0).unwrap(),
-    )
+    cve_published(id, score, utc_datetime!(2026-12-09 1:00))
   }
 
-  fn cve_published(id: &str, score: Option<f32>, published: DateTime<Utc>) -> Cve {
+  fn cve_published(id: &str, score: Option<f32>, published: UtcDateTime) -> Cve {
     let cvss = score.map(|s| {
       Cvss::new(
         CvssVersion::V3_1,
@@ -153,12 +149,7 @@ mod tests {
   }
 
   fn with_kev(c: Cve) -> Cve {
-    let kev = KevInfo::new(
-      NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
-      None,
-      None,
-      None,
-    );
+    let kev = KevInfo::new(date!(2026 - 12 - 09), None, None, None);
     c.with_kev(Some(kev))
   }
 
@@ -207,11 +198,7 @@ mod tests {
 
   #[test]
   fn sorts_ties_by_cvss_then_date_then_id_and_truncates() {
-    let older = cve_published(
-      "CVE-2026-0010",
-      Some(6.5),
-      Utc.with_ymd_and_hms(2026, 12, 8, 12, 0, 0).unwrap(),
-    );
+    let older = cve_published("CVE-2026-0010", Some(6.5), utc_datetime!(2026-12-08 12:00));
     let service = ImportantCveService::new(FakeSource {
       published: fetched(vec![
         cve("CVE-2026-0012", None),

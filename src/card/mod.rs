@@ -33,8 +33,8 @@ pub fn render_png(cve: &Cve) -> Result<Vec<u8>, CardError> {
 
 #[cfg(test)]
 mod tests {
-  use chrono::{NaiveDate, TimeZone, Utc};
   use cve::{AffectedProduct, CveId, Cvss, CvssVersion, Cwe, Exploitation, KevInfo, VulnStatus};
+  use time::macros::{date, utc_datetime};
 
   use super::*;
 
@@ -43,7 +43,7 @@ mod tests {
   fn minimal_cve() -> Cve {
     Cve::new(
       CveId::parse("CVE-2026-0001").unwrap(),
-      Utc.with_ymd_and_hms(2026, 12, 9, 12, 0, 0).unwrap(),
+      utc_datetime!(2026-12-09 12:00),
       VulnStatus::Received,
       "",
     )
@@ -68,7 +68,7 @@ mod tests {
     .unwrap();
     Cve::new(
       CveId::parse("CVE-2026-12345").unwrap(),
-      Utc.with_ymd_and_hms(2026, 12, 8, 15, 30, 0).unwrap(),
+      utc_datetime!(2026-12-08 15:30),
       VulnStatus::Analyzed,
       "A remote code execution vulnerability exists in Example Server when it improperly handles \
        crafted requests. An unauthenticated attacker could exploit this vulnerability to execute \
@@ -78,8 +78,8 @@ mod tests {
     .with_cvss(Some(v31.clone()))
     .with_cvss_by_version([v31, v40])
     .with_kev(Some(KevInfo::new(
-      NaiveDate::from_ymd_opt(2026, 12, 9).unwrap(),
-      NaiveDate::from_ymd_opt(2026, 12, 30),
+      date!(2026 - 12 - 09),
+      Some(date!(2026 - 12 - 30)),
       Some("Apply mitigations per vendor instructions or discontinue use of the product if mitigations are unavailable.".to_string()),
       Some("Example Server Remote Code Execution Vulnerability".to_string()),
     )))

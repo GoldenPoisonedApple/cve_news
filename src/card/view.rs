@@ -3,6 +3,7 @@
 //! 何をどの文言・どの強調で見せるかの判断はすべてここに集め、座標や色の具体値は持たない。
 
 use cve::{Cve, Cvss, CvssVersion, Exploitation, KevInfo, VulnStatus};
+use time::{Date, UtcDateTime};
 
 /// 影響製品のチップを表示する上限。超えた分は件数だけを示す。
 pub(super) const MAX_PRODUCTS: usize = 5;
@@ -157,7 +158,7 @@ impl CveCard {
         .collect(),
       footer: vec![
         format!("NVD Status: {}", status_label(cve.status())),
-        format!("公開: {}", cve.published().format("%Y-%m-%d %H:%M UTC")),
+        format!("公開: {}", format_date_time(cve.published())),
       ],
     }
   }
@@ -231,19 +232,19 @@ fn kev_section(cve: &Cve, kev: &KevInfo) -> KevSection {
   let mut timeline = vec![
     TimelinePoint {
       label: "NVD 公開",
-      date: cve.published().format("%Y-%m-%d").to_string(),
+      date: format_date(cve.published().date()),
       tone: Tone::Neutral,
     },
     TimelinePoint {
       label: "KEV 追加",
-      date: kev.date_added().format("%Y-%m-%d").to_string(),
+      date: format_date(kev.date_added()),
       tone: Tone::Warning,
     },
   ];
   if let Some(due) = kev.due_date() {
     timeline.push(TimelinePoint {
       label: "対応期限",
-      date: due.format("%Y-%m-%d").to_string(),
+      date: format_date(due),
       tone: Tone::Danger,
     });
   }
@@ -276,6 +277,26 @@ fn products(cve: &Cve) -> Vec<Chip> {
   chips
 }
 
+/// `2026-12-09`
+fn format_date(date: Date) -> String {
+  format!(
+    "{:04}-{:02}-{:02}",
+    date.year(),
+    u8::from(date.month()),
+    date.day()
+  )
+}
+
+/// `2026-12-09 12:34 UTC`
+fn format_date_time(t: UtcDateTime) -> String {
+  format!(
+    "{} {:02}:{:02} UTC",
+    format_date(t.date()),
+    t.hour(),
+    t.minute()
+  )
+}
+
 fn status_label(status: &VulnStatus) -> &str {
   match status {
     VulnStatus::Received => "Received",
@@ -291,15 +312,15 @@ fn status_label(status: &VulnStatus) -> &str {
 
 #[cfg(test)]
 mod tests {
-  use chrono::{TimeZone, Utc};
   use cve::{AffectedProduct, CveId, Cwe};
+  use time::macros::{date, utc_datetime};
 
   use super::*;
 
   fn base() -> Cve {
     Cve::new(
       CveId::parse("CVE-2026-0001").unwrap(),
-      Utc.with_ymd_and_hms(2026, 12, 9, 0, 0, 0).unwrap(),
+      utc_datetime!(2026-12-09 0:00),
       VulnStatus::AwaitingAnalysis,
       "desc",
     )
@@ -405,6 +426,15 @@ mod tests {
       Some("悪用未確認")
     );
     assert_eq!(label(None), None);
+  }
+
+  #[test]
+  fn formats_dates_with_zero_padding() {
+    assert_eq!(format_date(date!(2026 - 01 - 02)), "2026-01-02");
+    assert_eq!(
+      format_date_time(utc_datetime!(2026-12-09 3:04:59)),
+      "2026-12-09 03:04 UTC"
+    );
   }
 
   #[test]

@@ -1,6 +1,8 @@
-use chrono::{NaiveDate, NaiveDateTime};
 use serde_json::Value;
 use thiserror::Error;
+use time::format_description::BorrowedFormatItem;
+use time::macros::format_description;
+use time::{Date, PrimitiveDateTime};
 
 use super::dto::{CveItem, CvssMetric, Metrics, VulnerabilityItem};
 use crate::domain::{
@@ -18,12 +20,18 @@ pub enum MappingError {
   Timestamp {
     field: &'static str,
     value: String,
-    source: chrono::ParseError,
+    source: time::error::Parse,
   },
 
   #[error(transparent)]
   Domain(#[from] DomainError),
 }
+
+/// NVD の日時 (例: `2026-12-08T18:18:37.600`)。小数秒の桁数は可変で、省略される場合もあります。
+const TIMESTAMP: &[BorrowedFormatItem<'_>] =
+  format_description!("[year]-[month]-[day]T[hour]:[minute]:[second][optional [.[subsecond]]]");
+
+const DATE: &[BorrowedFormatItem<'_>] = format_description!("[year]-[month]-[day]");
 
 /// `vulnerabilities[]` の1要素を変換します。失敗した場合は、判明している範囲の ID を添えて除外扱いにします。
 pub fn parse_record(value: Value) -> Result<Cve, SkippedRecord> {
@@ -40,13 +48,13 @@ pub fn parse_record(value: Value) -> Result<Cve, SkippedRecord> {
 pub fn to_domain(item: CveItem) -> Result<Cve, MappingError> {
   let id = CveId::parse(&item.id)?;
   // NVD の日時はタイムゾーン表記を持たない UTC です。
-  let published = NaiveDateTime::parse_from_str(&item.published, "%Y-%m-%dT%H:%M:%S%.f")
+  let published = PrimitiveDateTime::parse(&item.published, TIMESTAMP)
     .map_err(|source| MappingError::Timestamp {
       field: "published",
       value: item.published.clone(),
       source,
     })?
-    .and_utc();
+    .as_utc();
 
   let description = item
     .descriptions
@@ -88,8 +96,8 @@ fn kev(item: &CveItem) -> Result<Option<KevInfo>, MappingError> {
   )))
 }
 
-fn parse_date(field: &'static str, s: &str) -> Result<NaiveDate, MappingError> {
-  NaiveDate::parse_from_str(s, "%Y-%m-%d").map_err(|source| MappingError::Timestamp {
+fn parse_date(field: &'static str, s: &str) -> Result<Date, MappingError> {
+  Date::parse(s, DATE).map_err(|source| MappingError::Timestamp {
     field,
     value: s.to_string(),
     source,
@@ -200,6 +208,7 @@ fn cwes(item: &CveItem) -> Vec<Cwe> {
 #[cfg(test)]
 mod tests {
   use serde_json::json;
+  use time::macros::{date, utc_datetime};
 
   use super::*;
   use crate::infra::nvd::dto::CveResponse;
@@ -223,11 +232,8 @@ mod tests {
     let cves = fixture();
     let c = find(&cves, "CVE-2026-80325");
     let kev = c.kev().unwrap();
-    assert_eq!(
-      kev.date_added(),
-      NaiveDate::from_ymd_opt(2026, 12, 4).unwrap()
-    );
-    assert_eq!(kev.due_date(), NaiveDate::from_ymd_opt(2026, 12, 7));
+    assert_eq!(kev.date_added(), date!(2026 - 12 - 04));
+    assert_eq!(kev.due_date(), Some(date!(2026 - 12 - 07)));
     assert!(kev.vulnerability_name().unwrap().contains("PingIDM"));
     assert_eq!(c.exploitation(), Some(Exploitation::Active));
     assert_eq!(c.cwes(), &[Cwe::parse("CWE-732").unwrap()]);
@@ -288,12 +294,16 @@ mod tests {
       "Microsoft",
       "Windows 11 Version 24H2"
     )));
-    assert_eq!(
-      c.published(),
-      NaiveDateTime::parse_from_str("2026-12-08T18:18:37.600", "%Y-%m-%dT%H:%M:%S%.f")
-        .unwrap()
-        .and_utc()
-    );
+    assert_eq!(c.published(), utc_datetime!(2026-12-08 18:18:37.600));
+  }
+
+  #[test]
+  fn parses_timestamp_without_fraction() {
+    let cve = parse_record(json!({
+      "cve": { "id": "CVE-2026-0004", "published": "2026-12-08T01:02:03" }
+    }))
+    .unwrap();
+    assert_eq!(cve.published(), utc_datetime!(2026-12-08 01:02:03));
   }
 
   #[test]

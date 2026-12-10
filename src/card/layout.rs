@@ -28,6 +28,13 @@ pub(super) enum Anchor {
   Middle,
 }
 
+/// 矩形の枠線。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) struct Border {
+  pub(super) color: &'static str,
+  pub(super) width: f32,
+}
+
 /// 配置済みの図形。座標は左上原点の px。
 #[derive(Debug, Clone, PartialEq)]
 pub(super) enum Shape {
@@ -38,6 +45,7 @@ pub(super) enum Shape {
     height: f32,
     radius: f32,
     fill: &'static str,
+    border: Option<Border>,
   },
   /// `y` はベースライン。
   Text {
@@ -412,15 +420,27 @@ impl Builder {
     let max_text = WIDTH - PADDING - x - CHIP_PADDING_X * 2.0;
     let text = truncate(self.metrics, &chip.text, CHIP_FONT, max_text);
     let width = self.metrics.width(&text, CHIP_FONT, Weight::Bold) + CHIP_PADDING_X * 2.0;
-    let (bg, fg) = theme::chip(chip.tone);
-    self.rect(x, top, width, CHIP_HEIGHT, CHIP_HEIGHT / 2.0, bg);
+    // 枠線は辺の中心に描かれるため、線幅の半分だけ内側に寄せて外形をチップの寸法に合わせる
+    let inset = theme::CHIP_BORDER_WIDTH / 2.0;
+    self.shapes.push(Shape::Rect {
+      x: x + inset,
+      y: top + inset,
+      width: width - inset * 2.0,
+      height: CHIP_HEIGHT - inset * 2.0,
+      radius: (CHIP_HEIGHT - inset * 2.0) / 2.0,
+      fill: theme::CHIP_FILL,
+      border: Some(Border {
+        color: theme::chip_border(chip.tone),
+        width: theme::CHIP_BORDER_WIDTH,
+      }),
+    });
     self.text(
       x + CHIP_PADDING_X,
       top + CHIP_HEIGHT / 2.0 + CHIP_FONT * 0.35,
       &text,
       CHIP_FONT,
       Weight::Bold,
-      fg,
+      theme::CHIP_TEXT,
     );
     width
   }
@@ -433,6 +453,7 @@ impl Builder {
       height,
       radius,
       fill,
+      border: None,
     });
   }
 
@@ -508,15 +529,15 @@ fn truncate(metrics: &Metrics, text: &str, size: f32, max_width: f32) -> String 
 
 #[cfg(test)]
 mod tests {
-  use chrono::{TimeZone, Utc};
   use cve::{Cve, CveId, VulnStatus};
+  use time::macros::utc_datetime;
 
   use super::*;
 
   fn card(description: &str) -> CveCard {
     CveCard::from_cve(&Cve::new(
       CveId::parse("CVE-2026-0001").unwrap(),
-      Utc.with_ymd_and_hms(2026, 12, 9, 0, 0, 0).unwrap(),
+      utc_datetime!(2026-12-09 0:00),
       VulnStatus::Analyzed,
       description,
     ))

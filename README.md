@@ -21,3 +21,7 @@ CVSSは棒グラフで, v3.1とv4.0を出すように
 攻撃条件はCVSS Vectorの形式で表示(v3.1とv4.0両方)するように
 URL・QRは不要
 
+
+# LICENSE
+This project is licensed under the [MIT License](LICENSE).
+This project bundles fonts licensed under the [SIL Open Font License 1.1](assets/fonts/OFL.txt).

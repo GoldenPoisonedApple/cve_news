@@ -6,7 +6,7 @@ mod domain;
 mod error;
 mod infra;
 
-use chrono::{DateTime, Utc};
+use time::UtcDateTime;
 
 pub use application::{ImportantCveService, ImportantCves};
 pub use domain::{
@@ -21,6 +21,6 @@ pub use infra::nvd::NvdClient;
 ///
 /// 変換できなかったレコードは除外され、`ImportantCves::skipped` で確認できます。
 /// NVD API をキーなしで呼び出すため、レート制限に従って数十秒かかります。
-pub fn fetch_important_cves(now: DateTime<Utc>, n: usize) -> Result<ImportantCves, CveError> {
+pub fn fetch_important_cves(now: UtcDateTime, n: usize) -> Result<ImportantCves, CveError> {
   ImportantCveService::new(NvdClient::new()?).top(now, n)
 }
