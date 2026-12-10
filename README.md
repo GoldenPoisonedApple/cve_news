@@ -1,5 +1,9 @@
 # CVE-NEWS
-毎日Discordに最新のCVE情報が欲しい
+
+![Rust](https://img.shields.io/badge/rust-1.99%2B-orange.svg)
+![License](https://img.shields.io/badge/License-MIT-blue.svg)
+
+毎日Discordに最新のCVE情報が欲しい！
 
 ## 情報ソース
 NVD API: CVSSだったりの情報をNVDが補完することが多くcvelistV5より欠落が少ないため、あとAPIが楽

@@ -1,0 +1,38 @@
+name: Release Please & Publish
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+
+    permissions:
+      issues: write
+      contents: write
+      pull-requests: write
+
+    outputs:
+      # リリースが作成されたかどうか
+      release_created: ${{ steps.release.outputs.release_created }}
+      # リリースのタグ名
+      tag_name: ${{ steps.release.outputs.tag_name }}
+
+    steps:
+      # バージョン更新、タグ作成、リリースの作成
+      - name: Release Please
+        id: release
+        uses: release-please-oss/release-please-action@v5
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+  publish:
+    # リリースが作成された時に実行
+    needs: release-please
+    if: ${{ needs.release-please.outputs.release_created == 'true' }}
+
+    runs-on: ubuntu-latest
+
+    
